@@ -9,6 +9,137 @@ defmodule NxHailo do
   alias NxHailo.Model
   alias NxHailo.API
 
+  @backends %{hailo8: NxHailo.NIF.Hailo8, hailo10: NxHailo.NIF.Hailo10}
+
+  # The PCI driver that claims each chip: hailo8's driver registers as "hailo"
+  # (module hailo_pci, HailoRT 4.x), hailo10's as "hailo1x" (hailo1x_pci, 5.x).
+  @pci_driver_backends %{"hailo" => :hailo8, "hailo1x" => :hailo10}
+
+  # Which libhailort runtime is dlopen'd in this VM. Set once by
+  # ensure_nif_loaded!/2 and never changed: .so.4 and .so.5 export colliding
+  # C++ symbols, so a second runtime in the same process must be refused.
+  @runtime_key {:nx_hailo, :nif_runtime}
+
+  @doc """
+  Returns the active Hailo backend (`:hailo8` or `:hailo10`).
+
+  Resolution order:
+
+  1. `Application.get_env(:nx_hailo, :backend)` — set via config or
+     `put_backend/1`.
+  2. `detected_backend/0` — the chip actually present (exactly one claimed by
+     its PCIe driver).
+  3. `:hailo8`.
+
+  Both NIF backends can be built into the same firmware, but only one runtime
+  is ever loaded per VM (their libhailort versions can't coexist in a process);
+  the first call through `NxHailo.NIF` locks the choice in.
+  """
+  def backend do
+    Application.get_env(:nx_hailo, :backend) || detected_backend() || :hailo8
+  end
+
+  @doc """
+  Sets the active backend at runtime. `backend` must be `:hailo8` or `:hailo10`.
+
+  Only effective before the first NIF call: once a backend's runtime is loaded,
+  routing to the other one raises (see `backend/0`). A VM restart (reboot on
+  Nerves) is required to switch chips.
+  """
+  def put_backend(backend) when backend in [:hailo8, :hailo10] do
+    Application.put_env(:nx_hailo, :backend, backend)
+  end
+
+  @doc """
+  Backends whose chip is physically present, judged by a PCI device being
+  claimed by that chip's kernel driver (`hailo` for Hailo-8, `hailo1x` for
+  Hailo-10H). A chip whose driver isn't loaded is not usable and not listed.
+  Returns `[]` off-target.
+  """
+  def detected_chips do
+    for dev <- Path.wildcard("/sys/bus/pci/devices/*"),
+        {:ok, driver} <- [File.read_link(Path.join(dev, "driver"))],
+        backend = @pci_driver_backends[Path.basename(driver)],
+        uniq: true,
+        do: backend
+  end
+
+  @doc """
+  The backend for the one chip present, or nil when none or several are
+  detected (then config decides).
+  """
+  def detected_backend do
+    case detected_chips() do
+      [backend] -> backend
+      _ -> nil
+    end
+  end
+
+  @doc """
+  The backend whose libhailort runtime is loaded in this VM, or nil if none
+  has been loaded yet.
+  """
+  def loaded_runtime, do: :persistent_term.get(@runtime_key, nil)
+
+  @doc false
+  # Resolves the active backend to its NIF module and makes sure that module's
+  # NIF is loaded. Used by NxHailo.NIF to route each call. Raises on an unknown
+  # backend value or when a different runtime is already loaded in this VM.
+  def backend_module do
+    backend = backend()
+
+    case Map.fetch(@backends, backend) do
+      {:ok, module} ->
+        ensure_nif_loaded!(backend, module)
+        module
+
+      :error ->
+        raise ArgumentError,
+              "unknown :nx_hailo backend #{inspect(backend)}; expected :hailo8 or :hailo10"
+    end
+  end
+
+  # Loads the backend's NIF on first use and records it as THE runtime of this
+  # VM. The backend modules have no @on_load, so this is the only place a
+  # libhailort ever gets dlopen'd — guaranteeing .so.4 and .so.5 never coexist.
+  defp ensure_nif_loaded!(backend, module) do
+    case loaded_runtime() do
+      ^backend ->
+        :ok
+
+      nil ->
+        case module.load_nif() do
+          :ok ->
+            :persistent_term.put(@runtime_key, backend)
+            :ok
+
+          {:error, {:reload, _}} ->
+            :persistent_term.put(@runtime_key, backend)
+            :ok
+
+          {:error, {_reason, text}} ->
+            raise "failed to load #{backend} NIF: #{text}"
+        end
+
+      other ->
+        raise "refusing to load the #{backend} NIF: the #{other} runtime (libhailort) " <>
+                "is already loaded in this VM and the two versions' symbols collide. " <>
+                "Restart the VM (reboot on Nerves) to switch chips."
+    end
+  end
+
+  @doc """
+  Lists the backends whose NIF shared object is actually present in `priv/`
+  (i.e. was built into this firmware). Useful for a boot-time sanity check.
+  """
+  def available_backends do
+    priv = :code.priv_dir(:nx_hailo)
+
+    for {backend, so} <- [{:hailo8, ~c"libnx_hailo8.so"}, {:hailo10, ~c"libnx_hailo10.so"}],
+        File.exists?(:filename.join(priv, so)),
+        do: backend
+  end
+
   @doc """
   Loads a Hailo model from a HEF file and prepares it for inference.
 

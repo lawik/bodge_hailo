@@ -360,6 +360,10 @@ fine::Term hailo_version(ErlNifEnv *env) {
   return fine::encode(env, fine::Atom("hailo10"));
 }
 
+// Shared HailoRT GenAI LLM bindings (llm_* NIFs). Included after the fine_ok /
+// fine_error_string helpers above, which it uses. See c_src/genai_llm.hpp.
+#include "genai_llm.hpp"
+
 FINE_NIF(hailo_version, 0);
 FINE_NIF(create_pipeline, 1);
 FINE_NIF(get_output_vstream_infos_from_pipeline, 1);
@@ -370,4 +374,6 @@ FINE_NIF(get_input_vstream_infos_from_ng, 1);
 FINE_NIF(get_output_vstream_infos_from_ng, 1);
 FINE_NIF(get_input_vstream_infos_from_pipeline, 1);
 
-FINE_INIT("Elixir.NxHailo.NIF");
+// Distinct module per backend so both NIFs can coexist in one BEAM; the Elixir
+// NxHailo.NIF dispatcher delegates to the runtime-selected backend module.
+FINE_INIT("Elixir.NxHailo.NIF.Hailo10");

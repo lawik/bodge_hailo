@@ -1,43 +1,21 @@
-# Environment variables passed via elixir_make:
-#   ERTS_INCLUDE_DIR, MIX_APP_PATH, FINE_INCLUDE_DIR, HAILO_TARGET
-#   HAILORT_INCLUDE_DIR, HAILORT_LIB_DIR (optional, for finding HailoRT headers/libs)
-# HAILO_TARGET = hailo10 (default) or hailo8
-#   hailo10 -> c_src/hailo10.cpp (HailoRT v5 / InferModel)
-#   hailo8  -> c_src/hailo8.cpp  (HailoRT hailo8 branch / VDevice)
+# Environment variables passed via elixir_make (see nx_hailo mix.exs make_env):
+#   ERTS_INCLUDE_DIR, MIX_APP_PATH, FINE_INCLUDE_DIR, MIX_BUILD_EMBEDDED
+#   HAILORT8_INCLUDE_DIR  / HAILORT8_LIB_DIR   -> builds libnx_hailo8.so  (HailoRT 4.x, Hailo-8/8L)
+#   HAILORT10_INCLUDE_DIR / HAILORT10_LIB_DIR  -> builds libnx_hailo10.so (HailoRT 5.x, Hailo-10H)
 #
-# HailoRT must be installed. If not in default search paths, set:
-#   HAILORT_INCLUDE_DIR = directory containing "hailo/" (e.g. /usr/local/include or <sdk>/include)
-#   HAILORT_LIB_DIR     = directory containing libhailort.so (e.g. /usr/local/lib or <sdk>/lib)
-
-HAILO_TARGET ?= hailo10
+# At least one backend's include+lib dirs must be set. Set both to build both
+# NIFs into priv so the active backend can be chosen at runtime (see NxHailo).
+#
+# HailoRT headers live under HAILORTx_INCLUDE_DIR (containing "hailo/"), and
+# libhailort.so under HAILORTx_LIB_DIR. For Nerves these come from the matching
+# nbpr_hailo8 / nbpr_hailo10 package's staged SDK.
 
 NX_HAILO_DIR = c_src
 PRIV_DIR = $(MIX_APP_PATH)/priv
-NIF_SO_NAME = libnx_hailo.so
 
-ifeq ($(HAILO_TARGET),hailo8)
-  NIF_SOURCE = $(NX_HAILO_DIR)/hailo8.cpp
-else
-  NIF_SOURCE = $(NX_HAILO_DIR)/hailo10.cpp
-endif
-
-HAILORT_LDFLAGS = -lhailort
-
-NX_HAILO_CACHE_OBJ_DIR = cache/$(HAILO_TARGET)/objs
-NX_HAILO_CACHE_SO = cache/$(HAILO_TARGET)/$(NIF_SO_NAME)
-OBJECT = $(NX_HAILO_CACHE_OBJ_DIR)/$(basename $(notdir $(NIF_SOURCE))).o
-
-# Build flags
+# Build flags (shared)
 CFLAGS += -fPIC -I$(FINE_INCLUDE_DIR) -fvisibility=hidden -I$(ERTS_INCLUDE_DIR) -Wall -std=c++17
 CFLAGS += -Wno-deprecated-declarations
-
-ifdef HAILORT_INCLUDE_DIR
-CFLAGS += -I$(HAILORT_INCLUDE_DIR)
-endif
-
-ifdef HAILORT_LIB_DIR
-LDFLAGS += -L$(HAILORT_LIB_DIR)
-endif
 
 ifdef DEBUG
 CFLAGS += -g
@@ -45,29 +23,39 @@ else
 CFLAGS += -O3
 endif
 
-LDFLAGS += -fPIC -shared $(HAILORT_LDFLAGS)
+# -L must precede -lhailort so each backend links its own libhailort.
+LDFLAGS += -fPIC -shared
 
-.PHONY: all clean
+# Select backends whose include+lib dirs are both provided.
+TARGETS =
+ifneq ($(and $(HAILORT8_INCLUDE_DIR),$(HAILORT8_LIB_DIR)),)
+TARGETS += $(PRIV_DIR)/libnx_hailo8.so
+endif
+ifneq ($(and $(HAILORT10_INCLUDE_DIR),$(HAILORT10_LIB_DIR)),)
+TARGETS += $(PRIV_DIR)/libnx_hailo10.so
+endif
 
-all: $(PRIV_DIR)/$(NIF_SO_NAME)
-	@echo "NxHailo NIF ready: $(NIF_SO_NAME) ($(HAILO_TARGET))"
+.PHONY: all clean check
+all: check $(TARGETS)
+	@echo "NxHailo NIFs ready:$(patsubst $(PRIV_DIR)/%,% ,$(TARGETS))"
 
-$(PRIV_DIR)/$(NIF_SO_NAME): $(NX_HAILO_CACHE_SO)
-	@ mkdir -p $(PRIV_DIR)
-	@ if [ "${MIX_BUILD_EMBEDDED}" = "true" ]; then \
-		cp -a $(abspath $(NX_HAILO_CACHE_SO)) $(PRIV_DIR)/$(NIF_SO_NAME) ; \
-	else \
-		ln -sf ../$(NX_HAILO_CACHE_SO) $(PRIV_DIR)/$(NIF_SO_NAME) ; \
-	fi
+check:
+ifeq ($(strip $(TARGETS)),)
+	@echo "ERROR: no Hailo backend configured." >&2
+	@echo "Set HAILORT8_INCLUDE_DIR+HAILORT8_LIB_DIR and/or HAILORT10_INCLUDE_DIR+HAILORT10_LIB_DIR." >&2
+	@exit 1
+endif
 
-$(NX_HAILO_CACHE_SO): $(OBJECT)
-	@ mkdir -p $(dir $(NX_HAILO_CACHE_SO))
-	$(CXX) $(OBJECT) -o $(NX_HAILO_CACHE_SO) $(LDFLAGS)
+$(PRIV_DIR)/libnx_hailo8.so: $(NX_HAILO_DIR)/hailo8.cpp $(NX_HAILO_DIR)/genai_llm.hpp
+	@mkdir -p $(PRIV_DIR) cache/hailo8
+	$(CXX) $(CFLAGS) -I$(HAILORT8_INCLUDE_DIR) -c $(NX_HAILO_DIR)/hailo8.cpp -o cache/hailo8/hailo8.o
+	$(CXX) cache/hailo8/hailo8.o -o $@ -L$(HAILORT8_LIB_DIR) $(LDFLAGS) -lhailort
 
-$(OBJECT): $(NIF_SOURCE)
-	@ mkdir -p $(NX_HAILO_CACHE_OBJ_DIR)
-	$(CXX) $(CFLAGS) -c $(NIF_SOURCE) -o $(OBJECT)
+$(PRIV_DIR)/libnx_hailo10.so: $(NX_HAILO_DIR)/hailo10.cpp $(NX_HAILO_DIR)/genai_llm.hpp
+	@mkdir -p $(PRIV_DIR) cache/hailo10
+	$(CXX) $(CFLAGS) -I$(HAILORT10_INCLUDE_DIR) -c $(NX_HAILO_DIR)/hailo10.cpp -o cache/hailo10/hailo10.o
+	$(CXX) cache/hailo10/hailo10.o -o $@ -L$(HAILORT10_LIB_DIR) $(LDFLAGS) -lhailort
 
 clean:
 	rm -rf cache
-	rm -f $(PRIV_DIR)/libnx_hailo.so
+	rm -f $(PRIV_DIR)/libnx_hailo8.so $(PRIV_DIR)/libnx_hailo10.so

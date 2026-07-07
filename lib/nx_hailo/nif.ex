@@ -1,4 +1,6 @@
 defmodule NxHailo.NIF.Macro do
+  @moduledoc false
+
   defmacro defnif(call) do
     {name, _, args} = call
 
@@ -10,26 +12,135 @@ defmodule NxHailo.NIF.Macro do
   end
 end
 
-defmodule NxHailo.NIF do
+defmodule NxHailo.NIF.Backend do
   @moduledoc false
+  # Injects the full NIF surface (vision + LLM stubs and the load_nif/0 loader)
+  # into a backend module. Each backend loads its own shared object, which is
+  # linked against that chip's libhailort and registers a distinct Elixir
+  # module (Elixir.NxHailo.NIF.Hailo8 / .Hailo10) via FINE_INIT.
+  #
+  # Deliberately NOT @on_load: the two shared objects link different libhailort
+  # majors (.so.4 vs .so.5) whose C++ symbols collide, so only one may ever be
+  # dlopen'd per VM. Loading is driven exclusively by NxHailo.backend_module/0,
+  # which detects the present chip and refuses to load a second runtime.
 
-  @on_load :load_nif
+  @doc false
+  # Ensure libhailort has a writable directory for its `hailort.log` before the
+  # shared object is loaded. No-op if HAILORT_LOGGER_PATH is already set.
+  def ensure_hailort_log_dir do
+    if System.get_env("HAILORT_LOGGER_PATH") in [nil, ""] do
+      dir = Application.get_env(:nx_hailo, :hailort_log_dir) || default_log_dir()
 
-  import NxHailo.NIF.Macro
+      if dir do
+        _ = File.mkdir_p(dir)
+        System.put_env("HAILORT_LOGGER_PATH", dir)
+      end
+    end
 
-  def load_nif do
-    path = :filename.join(:code.priv_dir(:nx_hailo), ~c"libnx_hailo")
-    :erlang.load_nif(path, 0)
+    :ok
   end
 
-  # NIF functions
-  defnif hailo_version()
-  defnif create_vdevice()
-  defnif configure_network_group(_vdevice_ref, _hef_path)
-  defnif create_pipeline(_network_group_ref)
-  defnif get_input_vstream_infos_from_ng(_network_group_ref)
-  defnif get_output_vstream_infos_from_ng(_network_group_ref)
-  defnif get_input_vstream_infos_from_pipeline(_pipeline_ref)
-  defnif get_output_vstream_infos_from_pipeline(_pipeline_ref)
-  defnif infer(_pipeline_ref, _input_data)
+  defp default_log_dir do
+    if File.dir?("/data"), do: "/data", else: System.tmp_dir()
+  end
+
+  defmacro __using__(so_name) do
+    quote bind_quoted: [so_name: so_name] do
+      @so_name so_name
+
+      import NxHailo.NIF.Macro
+
+      def load_nif do
+        # libhailort's logger is a static initializer that runs when this .so is
+        # dlopen'd, so HAILORT_LOGGER_PATH has to be in the environment *before*
+        # load_nif. On Nerves the default log dirs are read-only, so without this
+        # the client-side detail behind a failed create is lost. Point it at a
+        # writable dir here (overridable via the env var or :nx_hailo config).
+        NxHailo.NIF.Backend.ensure_hailort_log_dir()
+        :erlang.load_nif(:filename.join(:code.priv_dir(:nx_hailo), ~c"#{@so_name}"), 0)
+      end
+
+      # --- Vision (Nx inference) ---
+      defnif hailo_version()
+      defnif create_vdevice()
+      defnif configure_network_group(_vdevice_ref, _hef_path)
+      defnif create_pipeline(_network_group_ref)
+      defnif get_input_vstream_infos_from_ng(_network_group_ref)
+      defnif get_output_vstream_infos_from_ng(_network_group_ref)
+      defnif get_input_vstream_infos_from_pipeline(_pipeline_ref)
+      defnif get_output_vstream_infos_from_pipeline(_pipeline_ref)
+      defnif infer(_pipeline_ref, _input_data)
+
+      # --- LLM (HailoRT GenAI; runs on Hailo-10H) ---
+      defnif llm_create_vdevice()
+      defnif llm_load(_vdevice_ref, _hef_path, _lora_name)
+      defnif llm_generate_default(_llm_ref, _prompt)
+
+      defnif llm_generate(
+               _llm_ref,
+               _prompt,
+               _temperature,
+               _top_p,
+               _top_k,
+               _frequency_penalty,
+               _max_generated_tokens,
+               _do_sample,
+               _seed
+             )
+
+      defnif llm_read_token(_completion_ref, _timeout_ms)
+      defnif llm_clear_context(_llm_ref)
+      defnif llm_fetch_logs(_vdevice_ref, _log_type)
+      defnif llm_release(_llm_ref)
+      defnif llm_release_vdevice(_vdevice_ref)
+    end
+  end
+end
+
+defmodule NxHailo.NIF.Hailo8 do
+  @moduledoc false
+  # HailoRT 4.x backend (Hailo-8/8L). Loaded from priv/libnx_hailo8.so.
+  use NxHailo.NIF.Backend, "libnx_hailo8"
+end
+
+defmodule NxHailo.NIF.Hailo10 do
+  @moduledoc false
+  # HailoRT 5.x backend (Hailo-10H). Loaded from priv/libnx_hailo10.so.
+  use NxHailo.NIF.Backend, "libnx_hailo10"
+end
+
+defmodule NxHailo.NIF do
+  @moduledoc false
+  # Runtime dispatcher. Forwards each NIF call to the active backend module
+  # (chosen by `NxHailo.backend/0`) so existing call sites keep using
+  # `NxHailo.NIF.fun/n` while the chip is selected at runtime.
+
+  @funs [
+    hailo_version: 0,
+    create_vdevice: 0,
+    configure_network_group: 2,
+    create_pipeline: 1,
+    get_input_vstream_infos_from_ng: 1,
+    get_output_vstream_infos_from_ng: 1,
+    get_input_vstream_infos_from_pipeline: 1,
+    get_output_vstream_infos_from_pipeline: 1,
+    infer: 2,
+    llm_create_vdevice: 0,
+    llm_load: 3,
+    llm_generate_default: 2,
+    llm_generate: 9,
+    llm_read_token: 2,
+    llm_clear_context: 1,
+    llm_fetch_logs: 2,
+    llm_release: 1,
+    llm_release_vdevice: 1
+  ]
+
+  for {name, arity} <- @funs do
+    args = Macro.generate_arguments(arity, __MODULE__)
+
+    def unquote(name)(unquote_splicing(args)) do
+      apply(NxHailo.backend_module(), unquote(name), [unquote_splicing(args)])
+    end
+  end
 end

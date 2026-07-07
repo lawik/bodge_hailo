@@ -13,28 +13,45 @@ defmodule NxHailo.MixProject do
       deps: deps(),
       aliases: aliases(),
       compilers: [:elixir_make] ++ Mix.compilers(),
-      make_env: fn ->
-        target =
-          Application.get_env(:nx_hailo, :target) ||
-            raise "missing :nx_hailo, :target configuration. Must be one of [\"hailo8\", \"hailo10\"]"
-
-        base = %{
-          "MIX_BUILD_EMBEDDED" => "#{Mix.Project.config()[:build_embedded]}",
-          "FINE_INCLUDE_DIR" => Fine.include_dir(),
-          "HAILO_TARGET" => to_string(target)
-        }
-
-        base
-        |> maybe_put("HAILORT_INCLUDE_DIR", Application.get_env(:nx_hailo, :hailort_include_dir))
-        |> maybe_put("HAILORT_LIB_DIR", Application.get_env(:nx_hailo, :hailort_lib_dir))
-      end
+      make_env: &make_env/0
     ]
+  end
+
+  # nx_hailo builds one shared object per configured backend so the active chip
+  # can be selected at runtime (see NxHailo). Configure the staged HailoRT SDK
+  # dirs per backend:
+  #
+  #     config :nx_hailo,
+  #       hailo8_include_dir:  ".../nbpr_hailo8/.../staging/usr/include",
+  #       hailo8_lib_dir:      ".../nbpr_hailo8/.../staging/usr/lib",
+  #       hailo10_include_dir: ".../nbpr_hailo10/.../staging/usr/include",
+  #       hailo10_lib_dir:     ".../nbpr_hailo10/.../staging/usr/lib"
+  #
+  # The legacy single-backend config (`:target` + `:hailort_include_dir` /
+  # `:hailort_lib_dir`) still works and maps onto the matching backend.
+  defp make_env do
+    get = &Application.get_env(:nx_hailo, &1)
+    legacy_target = get.(:target)
+    legacy_inc = get.(:hailort_include_dir)
+    legacy_lib = get.(:hailort_lib_dir)
+
+    legacy = fn chip, dir -> if legacy_target == chip, do: dir, else: nil end
+
+    %{
+      "MIX_BUILD_EMBEDDED" => "#{Mix.Project.config()[:build_embedded]}",
+      "FINE_INCLUDE_DIR" => Fine.include_dir()
+    }
+    |> maybe_put("HAILORT8_INCLUDE_DIR", get.(:hailo8_include_dir) || legacy.("hailo8", legacy_inc))
+    |> maybe_put("HAILORT8_LIB_DIR", get.(:hailo8_lib_dir) || legacy.("hailo8", legacy_lib))
+    |> maybe_put("HAILORT10_INCLUDE_DIR", get.(:hailo10_include_dir) || legacy.("hailo10", legacy_inc))
+    |> maybe_put("HAILORT10_LIB_DIR", get.(:hailo10_lib_dir) || legacy.("hailo10", legacy_lib))
   end
 
   # Run "mix help compile.app" to learn about applications.
   def application do
     [
-      extra_applications: [:logger, :runtime_tools]
+      # :inets/:ssl/:public_key power NxHailo.Models HEF downloads over HTTPS.
+      extra_applications: [:logger, :runtime_tools, :inets, :ssl, :public_key]
     ]
   end
 
