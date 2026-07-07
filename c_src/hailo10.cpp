@@ -363,6 +363,8 @@ fine::Term hailo_version(ErlNifEnv *env) {
 // Shared HailoRT GenAI LLM bindings (llm_* NIFs). Included after the fine_ok /
 // fine_error_string helpers above, which it uses. See c_src/genai_llm.hpp.
 #include "genai_llm.hpp"
+// Speech2Text (Whisper) bindings; 5.x-only, stubs error out on 4.x.
+#include "genai_speech2text.hpp"
 
 FINE_NIF(hailo_version, 0);
 FINE_NIF(create_pipeline, 1);
