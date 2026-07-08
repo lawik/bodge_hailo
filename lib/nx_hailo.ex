@@ -108,6 +108,8 @@ defmodule NxHailo do
         :ok
 
       nil ->
+        preload_backend_libs!(backend)
+
         case module.load_nif() do
           :ok ->
             :persistent_term.put(@runtime_key, backend)
@@ -125,6 +127,75 @@ defmodule NxHailo do
         raise "refusing to load the #{backend} NIF: the #{other} runtime (libhailort) " <>
                 "is already loaded in this VM and the two versions' symbols collide. " <>
                 "Restart the VM (reboot on Nerves) to switch chips."
+    end
+  end
+
+  # Before loading a backend NIF, pre-load its libhailort (and unversioned
+  # proto/spdlog helpers) from the backend's configured lib dir with RTLD_GLOBAL,
+  # so the NIF's DT_NEEDED resolve against them. The libs live in that backend's
+  # nbpr package priv (never a shared /usr/lib), so the wrong chip's runtime is
+  # never on the loader path. With no lib dir configured we assume libhailort is
+  # already on the default loader path (legacy /usr/lib packaging) and skip.
+  defp preload_backend_libs!(backend) do
+    case lib_dir(backend) do
+      nil ->
+        :ok
+
+      dir ->
+        # libhailort's static init (spdlog) needs a writable log dir; set it
+        # before the first dlopen, as load_nif/0 does before loading the NIF.
+        NxHailo.NIF.Backend.ensure_hailort_log_dir()
+        ensure_loader!()
+        preload_dir!(backend, dir)
+    end
+  end
+
+  # `config :nx_hailo, hailo8_runtime_lib_dir: ..., hailo10_runtime_lib_dir: ...`
+  # (distinct from the build-time `hailo*_lib_dir` that points at the staged SDK
+  # on the host). A path string, or `{:priv, otp_app, subdir}` resolved against
+  # that app's priv at runtime so a versioned package path is never hard-coded.
+  defp lib_dir(backend) do
+    case Application.get_env(:nx_hailo, :"#{backend}_runtime_lib_dir") do
+      nil -> nil
+      dir when is_binary(dir) -> dir
+      {:priv, app, sub} -> Path.join(to_string(:code.priv_dir(app)), to_string(sub))
+    end
+  end
+
+  defp ensure_loader! do
+    case NxHailo.Loader.load_nif() do
+      :ok -> :ok
+      {:error, {:reload, _}} -> :ok
+      {:error, reason} -> raise "NxHailo: could not load the dlopen loader NIF: #{inspect(reason)}"
+    end
+  end
+
+  defp preload_dir!(backend, dir) do
+    case Path.wildcard(Path.join(dir, "*.so*")) do
+      [] -> raise "NxHailo: no shared libraries in #{backend}_lib_dir #{inspect(dir)}"
+      libs -> preload_pass!(backend, dir, libs)
+    end
+  end
+
+  # dlopen every shared object in `dir`, retrying failures so inter-library
+  # dependency order doesn't matter (a lib whose dep isn't loaded yet succeeds on
+  # a later pass once the dep is in). Raises if a full pass makes no progress.
+  defp preload_pass!(_backend, _dir, []), do: :ok
+
+  defp preload_pass!(backend, dir, remaining) do
+    {loaded, failed} =
+      Enum.split_with(remaining, fn lib -> NxHailo.Loader.dlopen(lib) == :ok end)
+
+    cond do
+      failed == [] ->
+        :ok
+
+      loaded == [] ->
+        errors = Enum.map(failed, fn lib -> {Path.basename(lib), NxHailo.Loader.dlopen(lib)} end)
+        raise "NxHailo: failed to pre-load #{backend} libhailort from #{dir}: #{inspect(errors)}"
+
+      true ->
+        preload_pass!(backend, dir, failed)
     end
   end
 

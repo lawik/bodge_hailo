@@ -35,6 +35,12 @@ ifneq ($(and $(HAILORT10_INCLUDE_DIR),$(HAILORT10_LIB_DIR)),)
 TARGETS += $(PRIV_DIR)/libnx_hailo10.so
 endif
 
+# The dlopen loader NIF is needed whenever a backend is built: NxHailo uses it to
+# pre-load the backend's libhailort from its nbpr package priv before load_nif.
+ifneq ($(strip $(TARGETS)),)
+TARGETS += $(PRIV_DIR)/libnx_hailo_loader.so
+endif
+
 .PHONY: all clean check
 all: check $(TARGETS)
 	@echo "NxHailo NIFs ready:$(patsubst $(PRIV_DIR)/%,% ,$(TARGETS))"
@@ -56,6 +62,12 @@ $(PRIV_DIR)/libnx_hailo10.so: $(NX_HAILO_DIR)/hailo10.cpp $(NX_HAILO_DIR)/genai_
 	$(CXX) $(CFLAGS) -I$(HAILORT10_INCLUDE_DIR) -c $(NX_HAILO_DIR)/hailo10.cpp -o cache/hailo10/hailo10.o
 	$(CXX) cache/hailo10/hailo10.o -o $@ -L$(HAILORT10_LIB_DIR) $(LDFLAGS) -lhailort
 
+# Loader NIF: no Hailo includes/libs — only ERTS headers and libdl.
+$(PRIV_DIR)/libnx_hailo_loader.so: $(NX_HAILO_DIR)/loader.cpp
+	@mkdir -p $(PRIV_DIR) cache
+	$(CXX) -fPIC -I$(ERTS_INCLUDE_DIR) -Wall -std=c++17 -O2 -c $(NX_HAILO_DIR)/loader.cpp -o cache/loader.o
+	$(CXX) cache/loader.o -o $@ -fPIC -shared -ldl
+
 clean:
 	rm -rf cache
-	rm -f $(PRIV_DIR)/libnx_hailo8.so $(PRIV_DIR)/libnx_hailo10.so
+	rm -f $(PRIV_DIR)/libnx_hailo8.so $(PRIV_DIR)/libnx_hailo10.so $(PRIV_DIR)/libnx_hailo_loader.so
