@@ -93,6 +93,9 @@ defmodule NxHailo.NIF.Backend do
       defnif llm_fetch_logs(_vdevice_ref, _log_type)
       defnif llm_release(_llm_ref)
       defnif llm_release_vdevice(_vdevice_ref)
+      defnif llm_tokenize(_llm_ref, _text)
+      defnif llm_context_usage(_llm_ref)
+      defnif llm_max_context(_llm_ref)
 
       # --- Speech2Text / Whisper (HailoRT 5.x GenAI; runs on Hailo-10H) ---
       defnif s2t_load(_vdevice_ref, _hef_path)
@@ -140,6 +143,9 @@ defmodule NxHailo.NIF do
     llm_fetch_logs: 2,
     llm_release: 1,
     llm_release_vdevice: 1,
+    llm_tokenize: 2,
+    llm_context_usage: 1,
+    llm_max_context: 1,
     s2t_load: 2,
     s2t_generate: 6,
     s2t_segments: 6,

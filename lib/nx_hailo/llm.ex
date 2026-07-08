@@ -169,6 +169,39 @@ defmodule NxHailo.LLM do
   def clear_context(%__MODULE__{ref: ref}), do: NIF.llm_clear_context(ref)
 
   @doc """
+  Tokenizes `text` with the model's own on-device tokenizer and returns the
+  token ids. `length(ids)` is the text's exact token cost for this model —
+  use it to keep a prompt inside the context budget before generating.
+  Hailo-10H / HailoRT 5.x only.
+  """
+  @spec tokenize(t(), binary()) :: {:ok, [integer()]} | {:error, term()}
+  def tokenize(%__MODULE__{ref: ref}, text) when is_binary(text),
+    do: NIF.llm_tokenize(ref, text)
+
+  @doc "Token count of `text` for this model (see `tokenize/2`)."
+  @spec count_tokens(t(), binary()) :: {:ok, non_neg_integer()} | {:error, term()}
+  def count_tokens(%__MODULE__{} = llm, text) when is_binary(text) do
+    with {:ok, ids} <- tokenize(llm, text), do: {:ok, length(ids)}
+  end
+
+  @doc """
+  The model's context budget: `capacity` (fixed at HEF compile time), `used`
+  (tokens currently in the on-device context — inputs plus generated,
+  accumulated until `clear_context/1`), and `remaining`.
+
+      {:ok, %{used: 132, capacity: 2048, remaining: 1916}} = NxHailo.LLM.context(llm)
+  """
+  @spec context(t()) ::
+          {:ok, %{used: non_neg_integer(), capacity: non_neg_integer(), remaining: integer()}}
+          | {:error, term()}
+  def context(%__MODULE__{ref: ref}) do
+    with {:ok, used} <- NIF.llm_context_usage(ref),
+         {:ok, capacity} <- NIF.llm_max_context(ref) do
+      {:ok, %{used: used, capacity: capacity, remaining: capacity - used}}
+    end
+  end
+
+  @doc """
   Fetches the Hailo device's on-chip firmware logs. When an `LLM::create` fails
   with a generic status, libhailort logs the real reason to the device's own
   log (it literally tells you to "check device logs"); this reads it back.
