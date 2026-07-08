@@ -157,11 +157,25 @@ fine::Term llm_generate(ErlNifEnv *env, fine::ResourcePtr<LLMResource> llm_res,
   if (!llm_res->llm) {
     return fine_error_string(env, "Invalid LLM");
   }
-  hailort::genai::LLMGeneratorParams params(
-      static_cast<float>(temperature), static_cast<float>(top_p),
-      static_cast<uint32_t>(top_k), static_cast<float>(frequency_penalty),
-      static_cast<uint32_t>(max_generated_tokens), do_sample,
-      static_cast<uint32_t>(seed));
+  // Start from the model's own default generator params and override, rather
+  // than constructing LLMGeneratorParams from scratch. HailoRT rejects a
+  // from-scratch params object (create_generator returns HAILO_INVALID_ARGUMENT,
+  // status 2), so sampling controls only take effect when derived this way.
+  // Setter return values are best-effort: a value the model won't accept simply
+  // keeps its default instead of failing the whole generation.
+  auto params_exp = llm_res->llm->create_generator_params();
+  if (!params_exp) {
+    return fine_error_string(
+        env, "create_generator_params failed: " + std::to_string(params_exp.status()));
+  }
+  auto params = params_exp.value();
+  params.set_temperature(static_cast<float>(temperature));
+  params.set_top_p(static_cast<float>(top_p));
+  params.set_top_k(static_cast<uint32_t>(top_k));
+  params.set_frequency_penalty(static_cast<float>(frequency_penalty));
+  params.set_max_generated_tokens(static_cast<uint32_t>(max_generated_tokens));
+  params.set_do_sample(do_sample);
+  params.set_seed(static_cast<uint32_t>(seed));
   auto gen_exp = llm_res->llm->create_generator(params);
   if (!gen_exp) {
     return fine_error_string(env, "create_generator failed: " + std::to_string(gen_exp.status()));
@@ -202,6 +216,62 @@ fine::Term llm_clear_context(ErlNifEnv *env, fine::ResourcePtr<LLMResource> llm_
   return fine::encode(env, fine::Atom("ok"));
 #else
   return fine_error_string(env, "clear_context is not supported by this HailoRT version");
+#endif
+}
+
+// Tokenizes text with the model's own tokenizer (runs on the device) and
+// returns the token ids. length(ids) is the prompt's exact token cost, which
+// callers use to stay inside the model's context budget. 5.x-only.
+fine::Term llm_tokenize(ErlNifEnv *env, fine::ResourcePtr<LLMResource> llm_res,
+                        std::string text) {
+  if (!llm_res->llm) {
+    return fine_error_string(env, "Invalid LLM");
+  }
+#if NX_HAILO_HAS_CLEAR_CONTEXT
+  auto exp = llm_res->llm->tokenize(text);
+  if (!exp) {
+    return fine_error_string(env, "tokenize failed: " + std::to_string(exp.status()));
+  }
+  std::vector<int64_t> ids(exp.value().begin(), exp.value().end());
+  return fine_ok(env, ids);
+#else
+  return fine_error_string(env, "tokenize is not supported by this HailoRT version");
+#endif
+}
+
+// Tokens currently held in the model's on-device context (inputs + generated,
+// accumulated until clear_context). 5.x-only.
+fine::Term llm_context_usage(ErlNifEnv *env, fine::ResourcePtr<LLMResource> llm_res) {
+  if (!llm_res->llm) {
+    return fine_error_string(env, "Invalid LLM");
+  }
+#if NX_HAILO_HAS_CLEAR_CONTEXT
+  auto exp = llm_res->llm->get_context_usage_size();
+  if (!exp) {
+    return fine_error_string(env, "get_context_usage_size failed: " +
+                                      std::to_string(exp.status()));
+  }
+  return fine_ok(env, static_cast<uint64_t>(exp.value()));
+#else
+  return fine_error_string(env, "context usage is not supported by this HailoRT version");
+#endif
+}
+
+// Maximum tokens the model's context can hold (fixed at HEF compile time).
+// 5.x-only.
+fine::Term llm_max_context(ErlNifEnv *env, fine::ResourcePtr<LLMResource> llm_res) {
+  if (!llm_res->llm) {
+    return fine_error_string(env, "Invalid LLM");
+  }
+#if NX_HAILO_HAS_CLEAR_CONTEXT
+  auto exp = llm_res->llm->max_context_capacity();
+  if (!exp) {
+    return fine_error_string(env, "max_context_capacity failed: " +
+                                      std::to_string(exp.status()));
+  }
+  return fine_ok(env, static_cast<uint64_t>(exp.value()));
+#else
+  return fine_error_string(env, "max context is not supported by this HailoRT version");
 #endif
 }
 
@@ -275,6 +345,9 @@ FINE_NIF(llm_generate, ERL_NIF_DIRTY_JOB_IO_BOUND);
 FINE_NIF(llm_read_token, ERL_NIF_DIRTY_JOB_IO_BOUND);
 FINE_NIF(llm_clear_context, ERL_NIF_DIRTY_JOB_IO_BOUND);
 FINE_NIF(llm_fetch_logs, ERL_NIF_DIRTY_JOB_IO_BOUND);
+FINE_NIF(llm_tokenize, ERL_NIF_DIRTY_JOB_IO_BOUND);
+FINE_NIF(llm_context_usage, ERL_NIF_DIRTY_JOB_IO_BOUND);
+FINE_NIF(llm_max_context, ERL_NIF_DIRTY_JOB_IO_BOUND);
 // Releasing tears down device state (talks to the device/server) — IO-bound.
 FINE_NIF(llm_release, ERL_NIF_DIRTY_JOB_IO_BOUND);
 FINE_NIF(llm_release_vdevice, ERL_NIF_DIRTY_JOB_IO_BOUND);
