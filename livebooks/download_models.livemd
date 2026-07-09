@@ -11,7 +11,7 @@ Mix.install([
 ## Section
 
 This livebook downloads a compiled model (`.hef`) for **Hailo-8** or **Hailo-10** and generates the COCO class labels
-JSON file into the `nx_hailo` `priv/` directory.
+JSON file into the `bodge_hailo` `priv/` directory.
 
 Models are sourced from the [Hailo Model Zoo](https://github.com/hailo-ai/hailo_model_zoo).
 Pre-compiled HEF files are hosted on S3; the URLs follow the pattern:
@@ -29,7 +29,7 @@ Browse the model zoo repo to find the version/device/model combination you need.
 # Path to the target directory for download.
 # When running via Attached Node, __DIR__ resolves to the local machine path,
 # so we use the DOWNLOAD_DIR env var set by scripts/start_node.sh instead.
-download_dir = System.get_env("DOWNLOAD_DIR") || to_string(:code.priv_dir(:nx_hailo))
+download_dir = System.get_env("DOWNLOAD_DIR") || to_string(:code.priv_dir(:bodge_hailo))
 
 # Model Zoo version (e.g. v2.15.0). Check the repo for the latest.
 version = "v5.1.0"

@@ -1,4 +1,4 @@
-defmodule NxHailo.OutputParser do
+defmodule BodgeHailo.OutputParser do
   @moduledoc """
   Behaviour for parsing Hailo network output.
 

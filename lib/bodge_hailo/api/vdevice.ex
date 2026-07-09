@@ -1,4 +1,4 @@
-defmodule NxHailo.API.VDevice do
+defmodule BodgeHailo.API.VDevice do
   @moduledoc """
   Represents a Hailo Virtual Device.
   """

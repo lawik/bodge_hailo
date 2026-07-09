@@ -10,14 +10,14 @@
 // Audio in: raw binary of PCM float32 samples, [-1.0, 1.0), mono, 16 kHz,
 // little-endian. Callers convert (e.g. from PCM16 WAV) before the NIF.
 
-#ifndef NX_HAILO_GENAI_SPEECH2TEXT_HPP_
-#define NX_HAILO_GENAI_SPEECH2TEXT_HPP_
+#ifndef BODGE_HAILO_GENAI_SPEECH2TEXT_HPP_
+#define BODGE_HAILO_GENAI_SPEECH2TEXT_HPP_
 
 #if __has_include("hailo/genai/speech2text/speech2text.hpp")
 #include "hailo/genai/speech2text/speech2text.hpp"
-#define NX_HAILO_HAS_SPEECH2TEXT 1
+#define BODGE_HAILO_HAS_SPEECH2TEXT 1
 #else
-#define NX_HAILO_HAS_SPEECH2TEXT 0
+#define BODGE_HAILO_HAS_SPEECH2TEXT 0
 #endif
 
 #include <chrono>
@@ -30,7 +30,7 @@
 // Speech2Text is move-only, hence unique_ptr. The struct must exist on both
 // runtimes (the NIF signatures reference it); it only has members on 5.x.
 struct Speech2TextResource {
-#if NX_HAILO_HAS_SPEECH2TEXT
+#if BODGE_HAILO_HAS_SPEECH2TEXT
   std::shared_ptr<LLMVDevice> vdevice;
   std::unique_ptr<hailort::genai::Speech2Text> s2t;
 #endif
@@ -38,7 +38,7 @@ struct Speech2TextResource {
 
 FINE_RESOURCE(Speech2TextResource);
 
-#if NX_HAILO_HAS_SPEECH2TEXT
+#if BODGE_HAILO_HAS_SPEECH2TEXT
 
 // Builds generator params from the model's defaults plus the caller's
 // overrides. task: 0 = transcribe, 1 = translate. language "" and
@@ -62,13 +62,13 @@ s2t_build_params(hailort::genai::Speech2Text &s2t, uint64_t task,
   return params;
 }
 
-#endif // NX_HAILO_HAS_SPEECH2TEXT
+#endif // BODGE_HAILO_HAS_SPEECH2TEXT
 
 // Loads a Speech2Text model from a HEF onto the device, sharing the caller's
 // GenAI vdevice (pass the one your LLM uses to co-reside both models).
 fine::Term s2t_load(ErlNifEnv *env, fine::ResourcePtr<LLMVDeviceResource> vdevice_res,
                     std::string hef_path) {
-#if NX_HAILO_HAS_SPEECH2TEXT
+#if BODGE_HAILO_HAS_SPEECH2TEXT
   if (!vdevice_res->vdevice) {
     return fine_error_string(env, "Invalid GenAI VDevice");
   }
@@ -92,7 +92,7 @@ fine::Term s2t_load(ErlNifEnv *env, fine::ResourcePtr<LLMVDeviceResource> vdevic
 fine::Term s2t_generate(ErlNifEnv *env, fine::ResourcePtr<Speech2TextResource> s2t_res,
                         std::string audio, uint64_t task, std::string language,
                         double repetition_penalty, uint64_t timeout_ms) {
-#if NX_HAILO_HAS_SPEECH2TEXT
+#if BODGE_HAILO_HAS_SPEECH2TEXT
   if (!s2t_res->s2t) {
     return fine_error_string(env, "Invalid Speech2Text");
   }
@@ -120,7 +120,7 @@ fine::Term s2t_generate(ErlNifEnv *env, fine::ResourcePtr<Speech2TextResource> s
 fine::Term s2t_segments(ErlNifEnv *env, fine::ResourcePtr<Speech2TextResource> s2t_res,
                         std::string audio, uint64_t task, std::string language,
                         double repetition_penalty, uint64_t timeout_ms) {
-#if NX_HAILO_HAS_SPEECH2TEXT
+#if BODGE_HAILO_HAS_SPEECH2TEXT
   if (!s2t_res->s2t) {
     return fine_error_string(env, "Invalid Speech2Text");
   }
@@ -152,7 +152,7 @@ fine::Term s2t_segments(ErlNifEnv *env, fine::ResourcePtr<Speech2TextResource> s
 // Explicitly releases the model's device handles (see llm_release for why).
 // The shared vdevice stays alive for any other holder (e.g. a co-resident LLM).
 fine::Term s2t_release(ErlNifEnv *env, fine::ResourcePtr<Speech2TextResource> s2t_res) {
-#if NX_HAILO_HAS_SPEECH2TEXT
+#if BODGE_HAILO_HAS_SPEECH2TEXT
   s2t_res->s2t.reset();
   s2t_res->vdevice.reset();
   return fine::encode(env, fine::Atom("ok"));
@@ -168,4 +168,4 @@ FINE_NIF(s2t_generate, ERL_NIF_DIRTY_JOB_IO_BOUND);
 FINE_NIF(s2t_segments, ERL_NIF_DIRTY_JOB_IO_BOUND);
 FINE_NIF(s2t_release, ERL_NIF_DIRTY_JOB_IO_BOUND);
 
-#endif // NX_HAILO_GENAI_SPEECH2TEXT_HPP_
+#endif // BODGE_HAILO_GENAI_SPEECH2TEXT_HPP_

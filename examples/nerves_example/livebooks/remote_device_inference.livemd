@@ -26,7 +26,7 @@ padded_shape = {640, 640}
 fps = div(1000, 50)
 
 Kino.animate(fps, fn _ ->
-  input_image = NxHailo.Video.get_realtime_frame(capture)
+  input_image = BodgeHailo.Video.get_realtime_frame(capture)
   padded = NervesExample.resize_and_pad(input_image, input_shape, padded_shape)
 
   %{type: {:u, 8}} =
@@ -36,10 +36,10 @@ Kino.animate(fps, fn _ ->
     |> Nx.backend_transfer()
 
   {:ok, raw_objects} =
-    NxHailo.infer(
+    BodgeHailo.infer(
       hailo_model,
       %{input_name => input_tensor},
-      NxHailo.Parsers.YoloV8,
+      BodgeHailo.Parsers.YoloV8,
       classes: classes,
       key: output_key
     )
@@ -47,7 +47,7 @@ Kino.animate(fps, fn _ ->
   detected_objects =
     raw_objects
     |> Enum.reject(&(&1.score < 0.0))
-    |> NxHailo.Parsers.YoloV8.postprocess(input_shape)
+    |> BodgeHailo.Parsers.YoloV8.postprocess(input_shape)
 
   NervesExample.YOLODraw.draw_detected_objects(input_image, detected_objects, "FPS: #{1000 / fps}")
 end)

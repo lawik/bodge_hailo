@@ -15,8 +15,8 @@
 //   - static fine::Term fine_error_string(ErlNifEnv*, const std::string&)
 //   - template<typename T> static fine::Term fine_ok(ErlNifEnv*, T)
 
-#ifndef NX_HAILO_GENAI_LLM_HPP_
-#define NX_HAILO_GENAI_LLM_HPP_
+#ifndef BODGE_HAILO_GENAI_LLM_HPP_
+#define BODGE_HAILO_GENAI_LLM_HPP_
 
 #include "hailo/genai/llm/llm.hpp"
 #include "hailo/genai/common.hpp"
@@ -37,11 +37,11 @@
 #include "hailo/genai/vdevice_genai.hpp"
 using LLMVDevice = hailort::genai::VDeviceGenAI;
 // LLM::clear_context() is a 5.x addition; the 4.x GenAI API doesn't have it.
-#define NX_HAILO_HAS_CLEAR_CONTEXT 0
+#define BODGE_HAILO_HAS_CLEAR_CONTEXT 0
 #else
 #include "hailo/vdevice.hpp"
 using LLMVDevice = hailort::VDevice;
-#define NX_HAILO_HAS_CLEAR_CONTEXT 1
+#define BODGE_HAILO_HAS_CLEAR_CONTEXT 1
 #endif
 
 // GenAI VDevice (distinct from the vision VDevice resource used elsewhere).
@@ -208,7 +208,7 @@ fine::Term llm_clear_context(ErlNifEnv *env, fine::ResourcePtr<LLMResource> llm_
   if (!llm_res->llm) {
     return fine_error_string(env, "Invalid LLM");
   }
-#if NX_HAILO_HAS_CLEAR_CONTEXT
+#if BODGE_HAILO_HAS_CLEAR_CONTEXT
   hailo_status st = llm_res->llm->clear_context();
   if (st != HAILO_SUCCESS) {
     return fine_error_string(env, "clear_context failed: " + std::to_string(st));
@@ -227,7 +227,7 @@ fine::Term llm_tokenize(ErlNifEnv *env, fine::ResourcePtr<LLMResource> llm_res,
   if (!llm_res->llm) {
     return fine_error_string(env, "Invalid LLM");
   }
-#if NX_HAILO_HAS_CLEAR_CONTEXT
+#if BODGE_HAILO_HAS_CLEAR_CONTEXT
   auto exp = llm_res->llm->tokenize(text);
   if (!exp) {
     return fine_error_string(env, "tokenize failed: " + std::to_string(exp.status()));
@@ -245,7 +245,7 @@ fine::Term llm_context_usage(ErlNifEnv *env, fine::ResourcePtr<LLMResource> llm_
   if (!llm_res->llm) {
     return fine_error_string(env, "Invalid LLM");
   }
-#if NX_HAILO_HAS_CLEAR_CONTEXT
+#if BODGE_HAILO_HAS_CLEAR_CONTEXT
   auto exp = llm_res->llm->get_context_usage_size();
   if (!exp) {
     return fine_error_string(env, "get_context_usage_size failed: " +
@@ -263,7 +263,7 @@ fine::Term llm_max_context(ErlNifEnv *env, fine::ResourcePtr<LLMResource> llm_re
   if (!llm_res->llm) {
     return fine_error_string(env, "Invalid LLM");
   }
-#if NX_HAILO_HAS_CLEAR_CONTEXT
+#if BODGE_HAILO_HAS_CLEAR_CONTEXT
   auto exp = llm_res->llm->max_context_capacity();
   if (!exp) {
     return fine_error_string(env, "max_context_capacity failed: " +
@@ -307,7 +307,7 @@ fine::Term llm_fetch_logs(ErlNifEnv *env,
   if (!vdevice_res->vdevice) {
     return fine_error_string(env, "Invalid GenAI VDevice");
   }
-#if NX_HAILO_HAS_CLEAR_CONTEXT
+#if BODGE_HAILO_HAS_CLEAR_CONTEXT
   auto log_type = static_cast<hailo_log_type_t>(log_type_in);
   auto phys = vdevice_res->vdevice->get_physical_devices();
   if (!phys) {
@@ -352,4 +352,4 @@ FINE_NIF(llm_max_context, ERL_NIF_DIRTY_JOB_IO_BOUND);
 FINE_NIF(llm_release, ERL_NIF_DIRTY_JOB_IO_BOUND);
 FINE_NIF(llm_release_vdevice, ERL_NIF_DIRTY_JOB_IO_BOUND);
 
-#endif // NX_HAILO_GENAI_LLM_HPP_
+#endif // BODGE_HAILO_GENAI_LLM_HPP_

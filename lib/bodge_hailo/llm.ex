@@ -1,4 +1,4 @@
-defmodule NxHailo.LLM do
+defmodule BodgeHailo.LLM do
   @moduledoc """
   Text generation with HailoRT GenAI large language models.
 
@@ -10,25 +10,25 @@ defmodule NxHailo.LLM do
   > LLM inference runs on a **Hailo-10H** (the HailoRT v5 / `:hailo10` backend).
   > The API is exposed on both backends for uniformity, but on a Hailo-8 the
   > calls fail at load time (no GenAI runtime). Select the backend with
-  > `NxHailo.put_backend(:hailo10)` or `config :nx_hailo, backend: :hailo10`.
+  > `BodgeHailo.put_backend(:hailo10)` or `config :bodge_hailo, backend: :hailo10`.
 
   Models are not shipped in firmware — fetch a HEF onto the device's writable
-  storage first with `NxHailo.Models` (e.g. `/data`), then load it:
+  storage first with `BodgeHailo.Models` (e.g. `/data`), then load it:
 
-      NxHailo.put_backend(:hailo10)
-      {:ok, path} = NxHailo.Models.download("https://.../qwen2-1_5b.hef")
-      {:ok, llm} = NxHailo.LLM.load(path)
+      BodgeHailo.put_backend(:hailo10)
+      {:ok, path} = BodgeHailo.Models.download("https://.../qwen2-1_5b.hef")
+      {:ok, llm} = BodgeHailo.LLM.load(path)
 
       # Collect the whole completion:
-      {:ok, text} = NxHailo.LLM.generate(llm, "Hello, who are you?")
+      {:ok, text} = BodgeHailo.LLM.generate(llm, "Hello, who are you?")
 
       # Or stream tokens as they arrive:
-      NxHailo.LLM.stream(llm, "Write a haiku about the sea")
+      BodgeHailo.LLM.stream(llm, "Write a haiku about the sea")
       |> Stream.each(&IO.write/1)
       |> Stream.run()
   """
 
-  alias NxHailo.NIF
+  alias BodgeHailo.NIF
 
   @enforce_keys [:vdevice, :ref]
   defstruct [:vdevice, :ref, :name]
@@ -57,7 +57,7 @@ defmodule NxHailo.LLM do
   Options:
     * `:lora` - name of a LoRA adapter to activate (default `""`, none)
 
-  Returns `{:ok, %NxHailo.LLM{}}` or `{:error, reason}`.
+  Returns `{:ok, %BodgeHailo.LLM{}}` or `{:error, reason}`.
   """
   @spec load(binary(), keyword()) :: {:ok, t()} | {:error, term()}
   def load(hef_path, opts \\ []) when is_binary(hef_path) do
@@ -84,7 +84,7 @@ defmodule NxHailo.LLM do
   NIF resources are only freed when the BEAM garbage-collects the references,
   which in a long-lived owner process can be arbitrarily late — and while a
   handle lingers, the physical device stays acquired and any new `load/2`
-  fails with OUT_OF_PHYSICAL_DEVICES. Whoever holds the `%NxHailo.LLM{}`
+  fails with OUT_OF_PHYSICAL_DEVICES. Whoever holds the `%BodgeHailo.LLM{}`
   (typically a GenServer keeping the model resident) should call this before
   loading a different model or dropping the struct. The struct must not be
   used afterwards. Safe to call more than once.
@@ -126,7 +126,7 @@ defmodule NxHailo.LLM do
   signals completion (max tokens reached or logical end). Enumeration errors
   raise, so wrap in a task/try if you need to trap device failures.
 
-      NxHailo.LLM.stream(llm, "Tell me a joke")
+      BodgeHailo.LLM.stream(llm, "Tell me a joke")
       |> Enum.each(&IO.write/1)
   """
   @spec stream(t(), binary(), keyword()) :: Enumerable.t()
@@ -137,7 +137,7 @@ defmodule NxHailo.LLM do
       fn ->
         case start(llm, prompt, opts) do
           {:ok, completion} -> completion
-          {:error, reason} -> raise "NxHailo.LLM.stream failed to start: #{inspect(reason)}"
+          {:error, reason} -> raise "BodgeHailo.LLM.stream failed to start: #{inspect(reason)}"
         end
       end,
       fn
@@ -149,7 +149,7 @@ defmodule NxHailo.LLM do
             {:ok, token, :generating} -> {[token], completion}
             # Emit the final token, then halt on the next iteration.
             {:ok, token, _end_status} -> {[token], :done}
-            {:error, reason} -> raise "NxHailo.LLM.stream read failed: #{inspect(reason)}"
+            {:error, reason} -> raise "BodgeHailo.LLM.stream read failed: #{inspect(reason)}"
           end
       end,
       fn _ -> :ok end
@@ -189,7 +189,7 @@ defmodule NxHailo.LLM do
   (tokens currently in the on-device context — inputs plus generated,
   accumulated until `clear_context/1`), and `remaining`.
 
-      {:ok, %{used: 132, capacity: 2048, remaining: 1916}} = NxHailo.LLM.context(llm)
+      {:ok, %{used: 132, capacity: 2048, remaining: 1916}} = BodgeHailo.LLM.context(llm)
   """
   @spec context(t()) ::
           {:ok, %{used: non_neg_integer(), capacity: non_neg_integer(), remaining: integer()}}
@@ -206,8 +206,8 @@ defmodule NxHailo.LLM do
   with a generic status, libhailort logs the real reason to the device's own
   log (it literally tells you to "check device logs"); this reads it back.
 
-  `source` is a loaded `%NxHailo.LLM{}` or a raw GenAI vdevice reference (from
-  `NxHailo.NIF.llm_create_vdevice/0`). `type` is `:runtime` (default),
+  `source` is a loaded `%BodgeHailo.LLM{}` or a raw GenAI vdevice reference (from
+  `BodgeHailo.NIF.llm_create_vdevice/0`). `type` is `:runtime` (default),
   `:system_control`, or `:nnc`. Returns `{:ok, text}` or `{:error, reason}`.
   Hailo-10H / HailoRT 5.x only.
   """
@@ -224,8 +224,8 @@ defmodule NxHailo.LLM do
   on-device log buffers so a failed load can be explained. Reuses one vdevice
   for the attempt and the fetch. Options: `:lora` (default `""`).
 
-      NxHailo.put_backend(:hailo10)
-      NxHailo.LLM.diagnose_load("/data/nx_hailo/models/Qwen3-1.7B-Instruct.hef")
+      BodgeHailo.put_backend(:hailo10)
+      BodgeHailo.LLM.diagnose_load("/data/bodge_hailo/models/Qwen3-1.7B-Instruct.hef")
   """
   @spec diagnose_load(binary(), keyword()) :: map()
   def diagnose_load(hef_path, opts \\ []) when is_binary(hef_path) do

@@ -1,11 +1,11 @@
-defmodule NxHailo.Parsers.YoloV8 do
+defmodule BodgeHailo.Parsers.YoloV8 do
   @moduledoc """
   Parser for the YoloV8 model with embedded NMS-pruning output.
 
   Fields: `N, ymin, xmin, ymax, xmax, score` for each class.
   """
 
-  @behaviour NxHailo.OutputParser
+  @behaviour BodgeHailo.OutputParser
 
   defmodule RawDetectedObject do
     @moduledoc """
@@ -26,7 +26,7 @@ defmodule NxHailo.Parsers.YoloV8 do
     defstruct [:ymin, :ymax, :xmin, :xmax, :score, :class_name, :class_id]
   end
 
-  @impl NxHailo.OutputParser
+  @impl BodgeHailo.OutputParser
   def parse(output_map, opts) when is_list(opts) do
     opts = Keyword.validate!(opts, [:classes, :key])
     key = Keyword.fetch!(opts, :key)
@@ -63,8 +63,8 @@ defmodule NxHailo.Parsers.YoloV8 do
     padding_h = div(max_dim - input_height, 2)
     padding_w = div(max_dim - input_width, 2)
 
-    Enum.map(detected_objects, fn %NxHailo.Parsers.YoloV8.RawDetectedObject{} = object ->
-      %NxHailo.Parsers.YoloV8.DetectedObject{
+    Enum.map(detected_objects, fn %BodgeHailo.Parsers.YoloV8.RawDetectedObject{} = object ->
+      %BodgeHailo.Parsers.YoloV8.DetectedObject{
         ymin: remap_coordinate(object.ymin, max_dim, padding_h, input_height),
         ymax: remap_coordinate(object.ymax, max_dim, padding_h, input_height),
         xmin: remap_coordinate(object.xmin, max_dim, padding_w, input_width),

@@ -17,8 +17,8 @@ Then in Livebook go to **Runtime → Attached Node** and enter the node name and
 ## Load Model
 
 ```elixir
-priv = to_string(:code.priv_dir(:nx_hailo))
-{:ok, hailo_model} = NxHailo.load("#{priv}/yolov8m.hef")
+priv = to_string(:code.priv_dir(:bodge_hailo))
+{:ok, hailo_model} = BodgeHailo.load("#{priv}/yolov8m.hef")
 
 [%{name: name}] = hailo_model.pipeline.input_vstream_infos
 [%{name: output_key}] = hailo_model.pipeline.output_vstream_infos
@@ -243,10 +243,10 @@ Kino.animate(fps, fn _ ->
     |> Nx.backend_transfer()
 
   {:ok, raw_objects} =
-    NxHailo.infer(
+    BodgeHailo.infer(
       hailo_model,
       %{name => input_tensor},
-      NxHailo.Parsers.YoloV8,
+      BodgeHailo.Parsers.YoloV8,
       classes: classes,
       key: output_key
     )
@@ -254,7 +254,7 @@ Kino.animate(fps, fn _ ->
   detected_objects =
     raw_objects
     |> Enum.reject(&(&1.score < 0.5))
-    |> NxHailo.Parsers.YoloV8.postprocess(input_shape)
+    |> BodgeHailo.Parsers.YoloV8.postprocess(input_shape)
 
   YOLODraw.draw_detected_objects(input_image, detected_objects, "FPS: #{1000 / fps}")
 end)

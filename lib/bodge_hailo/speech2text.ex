@@ -1,4 +1,4 @@
-defmodule NxHailo.Speech2Text do
+defmodule BodgeHailo.Speech2Text do
   @moduledoc """
   Speech-to-text (Whisper) with HailoRT GenAI, on the Hailo-10H.
 
@@ -19,14 +19,14 @@ defmodule NxHailo.Speech2Text do
   they must share one GenAI vdevice (creating a second one fails with
   OUT_OF_PHYSICAL_DEVICES):
 
-      {:ok, llm} = NxHailo.LLM.load(llm_hef)
-      {:ok, s2t} = NxHailo.Speech2Text.load(whisper_hef, share: llm)
-      {:ok, text} = NxHailo.Speech2Text.transcribe(s2t, audio)
+      {:ok, llm} = BodgeHailo.LLM.load(llm_hef)
+      {:ok, s2t} = BodgeHailo.Speech2Text.load(whisper_hef, share: llm)
+      {:ok, text} = BodgeHailo.Speech2Text.transcribe(s2t, audio)
 
   Standalone use (no LLM) just omits `:share` and gets its own vdevice.
   """
 
-  alias NxHailo.NIF
+  alias BodgeHailo.NIF
 
   @enforce_keys [:vdevice, :ref]
   defstruct [:vdevice, :ref, :name]
@@ -42,11 +42,11 @@ defmodule NxHailo.Speech2Text do
   Loads a Speech2Text (Whisper) model from a HEF file onto the device.
 
   Options:
-    * `:share` - a `%NxHailo.LLM{}` (or raw GenAI vdevice reference) whose
+    * `:share` - a `%BodgeHailo.LLM{}` (or raw GenAI vdevice reference) whose
       vdevice this model should share. Required to co-reside with an LLM;
       omit for standalone use (a fresh vdevice is created).
 
-  Returns `{:ok, %NxHailo.Speech2Text{}}` or `{:error, reason}`.
+  Returns `{:ok, %BodgeHailo.Speech2Text{}}` or `{:error, reason}`.
   """
   @spec load(binary(), keyword()) :: {:ok, t()} | {:error, term()}
   def load(hef_path, opts \\ []) when is_binary(hef_path) do
@@ -58,7 +58,7 @@ defmodule NxHailo.Speech2Text do
               {:ok, %__MODULE__{vdevice: vdevice, ref: ref, name: Path.basename(hef_path)}}
 
             {:error, _} = err ->
-              # Same handle hygiene as NxHailo.LLM.load/2: release the fresh
+              # Same handle hygiene as BodgeHailo.LLM.load/2: release the fresh
               # vdevice now instead of holding the device until GC.
               _ = NIF.llm_release_vdevice(vdevice)
               err
@@ -74,7 +74,7 @@ defmodule NxHailo.Speech2Text do
     end
   end
 
-  defp shared_vdevice(%NxHailo.LLM{vdevice: vd}), do: vd
+  defp shared_vdevice(%BodgeHailo.LLM{vdevice: vd}), do: vd
   defp shared_vdevice(vd) when is_reference(vd), do: vd
 
   @doc """
@@ -122,7 +122,7 @@ defmodule NxHailo.Speech2Text do
   end
 
   @doc """
-  Releases the model's device handles immediately (see `NxHailo.LLM.unload/1`
+  Releases the model's device handles immediately (see `BodgeHailo.LLM.unload/1`
   for why explicit release matters). A vdevice shared with an LLM stays alive
   for the LLM. The struct must not be used afterwards.
   """

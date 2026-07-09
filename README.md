@@ -1,92 +1,67 @@
-# NxHailo
+# BodgeHailo
 
-Elixir library for interfacing with the [Hailo AI accelerator](https://hailo.ai/) via a NIF backed by the HailoRT C++ SDK.
+Elixir library for interfacing with [Hailo AI accelerators](https://hailo.ai/) via a NIF backed by the HailoRT C++ SDK. It builds one shared object per configured backend so the active chip (Hailo-8 / Hailo-10H) can be selected at runtime, and exposes vision inference (Nx), GenAI LLM, and Speech2Text (Whisper).
+
+## Credit
+
+**BodgeHailo is a fork of [`nx_hailo`](https://github.com/vittoriabitton/nx_hailo) by Paulo Valente and Vittoria Bitton**, which is the foundation this builds on. All of the hard HailoRT/NIF work originates there. `nx_hailo` is MIT licensed and that license and copyright are retained here (see [`LICENSE`](LICENSE)).
+
+This fork ("bodge" = a rough-and-ready hack) adds runtime hailo8/hailo10 backend selection, GenAI LLM and Speech2Text support, and Nerves packaging tweaks. If you want the upstream, canonical library, use `nx_hailo`.
 
 ## Installation
 
-Add `nx_hailo` to your dependencies:
-
 ```elixir
-# from Hex (when published)
-{:nx_hailo, "~> 0.1"}
-
-# from GitHub
-{:nx_hailo, github: "vittoriabitton/nx_hailo"}
+{:bodge_hailo, github: "lawik/bodge_hailo"}
 ```
 
 ## Requirements
 
-- **HailoRT** must be installed on the build host (the NIF links against `-lhailort` and includes `hailo/hailort.hpp`):
-  - **Hailo-10 / Hailo-15**: use HailoRT v5 (master branch) from the [hailort repo](https://github.com/hailo-ai/hailort).
-  - **Hailo-8 / 8L / 8R**: use the `hailo8` branch of HailoRT.
+- **HailoRT** must be available at build time (the NIF links `-lhailort` and includes `hailo/hailort.hpp`):
+  - **Hailo-8 / 8L / 8R**: HailoRT 4.x (`hailo8` branch of the [hailort repo](https://github.com/hailo-ai/hailort)) builds `libbodge_hailo8.so`.
+  - **Hailo-10H / 15**: HailoRT 5.x (master) builds `libbodge_hailo10.so`.
   - See <https://hailo.ai/developer-zone/software-downloads/> for official packages.
-- If the compiler cannot find the HailoRT headers, set the include (and optionally lib) path:
-  - **Environment:** `export HAILORT_INCLUDE_DIR=/path/to/include` (directory that contains a `hailo/` subdir). Optionally `export HAILORT_LIB_DIR=/path/to/lib`.
-  - **Config:** in `config/config.exs`, `config :nx_hailo, :hailort_include_dir, "/path/to/include"` and optionally `:hailort_lib_dir, "/path/to/lib"`.
-- Build target is chosen by `config :nx_hailo, :target, :hailo10` (default) or `:hailo8`; the matching HailoRT branch must be installed.
-- Elixir ~> 1.18 / compatible OTP
+- Point each backend at its staged SDK via config (set one or both; both lets the chip be chosen at runtime):
 
-## Setup
+  ```elixir
+  config :bodge_hailo,
+    hailo8_include_dir:  ".../include",  hailo8_lib_dir:  ".../lib",
+    hailo10_include_dir: ".../include",  hailo10_lib_dir: ".../lib"
+  ```
 
-```shell
-mix deps.get
-mix compile
-```
+  The legacy single-backend config (`:target` + `:hailort_include_dir` / `:hailort_lib_dir`) still works and maps onto the matching backend.
+- **On a plain host without the SDK the NIF build is skipped** (a no-op) so the Elixir compiles and the linters/tests run; the NIF stubs raise `:nif_not_loaded` if actually called. A device build sets the `HAILORTx` dirs and compiles the backends.
+- Elixir `~> 1.18` / compatible OTP.
 
 ## Getting Models
 
-You need a compiled `.hef` file in `priv/` before running inference.
-
-Pre-compiled HEF files for supported Hailo devices are available in the [Hailo Model Zoo](https://github.com/hailo-ai/hailo_model_zoo). The S3 URL pattern is:
+You need a compiled `.hef` file in `priv/` before running inference. Pre-compiled HEFs live in the [Hailo Model Zoo](https://github.com/hailo-ai/hailo_model_zoo):
 
 ```
 https://hailo-model-zoo.s3.eu-west-2.amazonaws.com/ModelZoo/Compiled/<version>/<device>/<model>.hef
 ```
 
-Use the model zoo version matching your HailoRT version (`hailortcli --version`). For Hailo-10H with HailoRT 5.x, use `version=v5.x.x` and `device=hailo10h`.
+Use the model-zoo version matching your HailoRT version (`hailortcli --version`). For a runnable example that downloads YOLOv8m and the COCO labels, see [`livebooks/download_models.livemd`](livebooks/download_models.livemd).
 
-For a runnable example that downloads the YOLOv8m model and generates the COCO class labels JSON, see [`livebooks/download_models.livemd`](livebooks/download_models.livemd).
+## Livebooks
 
-## Running Livebooks
+The livebooks in `livebooks/` run against an Elixir node on the device with the Hailo hardware (Livebook **Attached Node** runtime). Start the node with `./scripts/start_node.exs` (auto-detects the `eth0` IP; pass `--node-ip` otherwise), then connect Livebook to the printed node name and cookie.
 
-The livebooks in `livebooks/` are designed to run against an Elixir node on the device with the Hailo hardware. Use Livebook's **Attached Node** runtime to connect your local Livebook instance to the device.
-
-### 1. Start the node on the device
-
-```shell
-./scripts/start_node.exs
-# or pass the device IP explicitly:
-./scripts/start_node.exs --node-ip 192.168.2.4
-```
-
-The script auto-detects the IP from `eth0` (assumes the device is connected via Ethernet). If using Wi-Fi or a different interface, pass the IP explicitly as an option.
-
-**Options:**
-
-| Option | Default | Description |
-|---|---|---|
-| `--node-ip` | `<eth0-ip>` | Node IP |
-| `--node-name` | `<whoami>@<node-ip>` | Full Erlang node name |
-| `--cookie` | node base name (part before `@`) | Erlang cookie |
-| `--hailo-target` | `hailo10` | Target device: `hailo10`, `hailo8`, `hailo8l`, etc. |
-| `--download-dir` | `<project>/priv` | Where downloaded models are saved |
-
-### 2. Connect Livebook
-
-Open Livebook on your machine, then for the notebook go to **Runtime → Attached Node** and enter:
-
-- **Node:** `user@<device-ip>` (printed by the script)
-- **Cookie:** the cookie printed by the script
-
-### 3. Run the livebooks
-
-- [`livebooks/download_models.livemd`](livebooks/download_models.livemd) — downloads a `.hef` model and COCO class labels to `priv/`
-- [`livebooks/remote_device_inference.livemd`](livebooks/remote_device_inference.livemd) — runs YOLOv8 inference using the camera
+- [`livebooks/download_models.livemd`](livebooks/download_models.livemd) — downloads a `.hef` model and COCO labels to `priv/`
+- [`livebooks/remote_device_inference.livemd`](livebooks/remote_device_inference.livemd) — runs YOLOv8 inference from the camera
 
 ## Usage
 
 ```elixir
-# Load a model and run inference
-{:ok, model} = NxHailo.load("priv/yolov8m.hef")
-{:ok, results} = NxHailo.run(model, input_tensor)
+# Select a backend (or let it auto-detect the present chip)
+BodgeHailo.put_backend(:hailo8)
+
+# Load a model and run inference through an output parser
+{:ok, model} = BodgeHailo.load("priv/yolov8m.hef")
+{:ok, results} = BodgeHailo.infer(model, %{"images" => input_tensor}, BodgeHailo.Models.YoloV8)
 ```
+
+See [`examples/nerves_example`](examples/nerves_example) for a full Nerves project.
+
+## License
+
+MIT, inherited from `nx_hailo`. See [`LICENSE`](LICENSE).

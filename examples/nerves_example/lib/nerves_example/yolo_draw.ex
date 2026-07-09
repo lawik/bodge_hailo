@@ -67,7 +67,7 @@ defmodule NervesExample.YOLODraw do
       Enum.reduce(
         detected_objects,
         mat,
-        fn %NxHailo.Parsers.YoloV8.DetectedObject{} = obj, acc ->
+        fn %BodgeHailo.Parsers.YoloV8.DetectedObject{} = obj, acc ->
           pt1 = {obj.xmin, obj.ymin}
           pt2 = {obj.xmax, obj.ymax}
           Evision.rectangle(acc, pt1, pt2, class_color(obj.class_id), thickness: @stroke_width)
@@ -75,7 +75,7 @@ defmodule NervesExample.YOLODraw do
       )
 
     # Labels
-    Enum.reduce(detected_objects, mat, fn %NxHailo.Parsers.YoloV8.DetectedObject{} = obj, acc ->
+    Enum.reduce(detected_objects, mat, fn %BodgeHailo.Parsers.YoloV8.DetectedObject{} = obj, acc ->
       prob = round(obj.score * 100)
       label = "#{obj.class_name} #{prob}%"
 

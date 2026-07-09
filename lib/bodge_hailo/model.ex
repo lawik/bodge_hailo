@@ -1,4 +1,4 @@
-defmodule NxHailo.Model do
+defmodule BodgeHailo.Model do
   @moduledoc """
   Represents a loaded Hailo model, ready for inference.
   This struct encapsulates the inference pipeline and associated metadata.
@@ -8,7 +8,7 @@ defmodule NxHailo.Model do
             name: nil
 
   @type t :: %__MODULE__{
-          pipeline: NxHailo.API.Pipeline.t(),
+          pipeline: BodgeHailo.API.Pipeline.t(),
           name: String.t()
         }
 end

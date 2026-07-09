@@ -1,19 +1,19 @@
-defmodule NxHailo.Models do
+defmodule BodgeHailo.Models do
   @moduledoc """
   Acquire HEF model files by downloading them to the device's writable storage.
 
   Models (especially LLM HEFs) are large and are **not** shipped in firmware.
   Download them at runtime onto a writable partition (`/data` on Nerves) and
-  point `NxHailo.load/1` or `NxHailo.LLM.load/1` at the returned path.
+  point `BodgeHailo.load/1` or `BodgeHailo.LLM.load/1` at the returned path.
 
-      {:ok, path} = NxHailo.Models.download("https://hailo.../qwen2-1_5b.hef")
-      {:ok, llm}  = NxHailo.LLM.load(path)
+      {:ok, path} = BodgeHailo.Models.download("https://hailo.../qwen2-1_5b.hef")
+      {:ok, llm}  = BodgeHailo.LLM.load(path)
 
-  The download directory defaults to `<data>/nx_hailo/models` where `<data>` is
+  The download directory defaults to `<data>/bodge_hailo/models` where `<data>` is
   `/data` on a Nerves device (falling back to the system temp dir off-device).
   Override with:
 
-      config :nx_hailo, model_dir: "/data/models"
+      config :bodge_hailo, model_dir: "/data/models"
   """
 
   require Logger
@@ -23,7 +23,7 @@ defmodule NxHailo.Models do
   """
   @spec dir() :: binary()
   def dir do
-    d = Application.get_env(:nx_hailo, :model_dir, default_dir())
+    d = Application.get_env(:bodge_hailo, :model_dir, default_dir())
     File.mkdir_p!(d)
     d
   end
@@ -72,22 +72,22 @@ defmodule NxHailo.Models do
 
     cond do
       File.exists?(final) and not Keyword.get(opts, :force, false) ->
-        Logger.info("nx_hailo: model already present at #{final}")
+        Logger.info("bodge_hailo: model already present at #{final}")
         {:ok, final}
 
       true ->
         _ = File.rm(tmp)
-        Logger.info("nx_hailo: downloading #{url} -> #{final}")
+        Logger.info("bodge_hailo: downloading #{url} -> #{final}")
 
         with :ok <- fetch_to_file(url, tmp, opts),
              :ok <- verify_checksum(tmp, Keyword.get(opts, :sha256)) do
           File.rename!(tmp, final)
-          Logger.info("nx_hailo: downloaded #{final} (#{byte_size_h(final)})")
+          Logger.info("bodge_hailo: downloaded #{final} (#{byte_size_h(final)})")
           {:ok, final}
         else
           {:error, reason} = err ->
             _ = File.rm(tmp)
-            Logger.error("nx_hailo: download failed: #{inspect(reason)}")
+            Logger.error("bodge_hailo: download failed: #{inspect(reason)}")
             err
         end
     end
@@ -105,7 +105,7 @@ defmodule NxHailo.Models do
       [timeout: timeout, connect_timeout: 30_000, autoredirect: true] ++
         tls_http_opts(url, opts)
 
-    request = {String.to_charlist(url), [{~c"user-agent", ~c"nx_hailo"}]}
+    request = {String.to_charlist(url), [{~c"user-agent", ~c"bodge_hailo"}]}
 
     case :httpc.request(:get, request, http_opts, stream: String.to_charlist(tmp)) do
       {:ok, :saved_to_file} ->
@@ -174,7 +174,7 @@ defmodule NxHailo.Models do
 
   defp default_dir do
     base = if File.dir?("/data"), do: "/data", else: System.tmp_dir!()
-    Path.join([base, "nx_hailo", "models"])
+    Path.join([base, "bodge_hailo", "models"])
   end
 
   defp byte_size_h(path) do

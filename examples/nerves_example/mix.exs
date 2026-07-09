@@ -35,7 +35,7 @@ defmodule NervesExample.MixProject do
       {:ring_logger, "~> 0.11.0"},
       {:toolshed, "~> 0.4.0"},
       {:evision, "~> 0.2"},
-      {:nx_hailo, path: "../.."},
+      {:bodge_hailo, path: "../.."},
 
       # Allow Nerves.Runtime on host to support development, testing and CI.
       # See config/host.exs for usage.

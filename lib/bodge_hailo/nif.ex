@@ -1,4 +1,4 @@
-defmodule NxHailo.NIF.Macro do
+defmodule BodgeHailo.NIF.Macro do
   @moduledoc false
 
   defmacro defnif(call) do
@@ -12,16 +12,16 @@ defmodule NxHailo.NIF.Macro do
   end
 end
 
-defmodule NxHailo.NIF.Backend do
+defmodule BodgeHailo.NIF.Backend do
   @moduledoc false
   # Injects the full NIF surface (vision + LLM stubs and the load_nif/0 loader)
   # into a backend module. Each backend loads its own shared object, which is
   # linked against that chip's libhailort and registers a distinct Elixir
-  # module (Elixir.NxHailo.NIF.Hailo8 / .Hailo10) via FINE_INIT.
+  # module (Elixir.BodgeHailo.NIF.Hailo8 / .Hailo10) via FINE_INIT.
   #
   # Deliberately NOT @on_load: the two shared objects link different libhailort
   # majors (.so.4 vs .so.5) whose C++ symbols collide, so only one may ever be
-  # dlopen'd per VM. Loading is driven exclusively by NxHailo.backend_module/0,
+  # dlopen'd per VM. Loading is driven exclusively by BodgeHailo.backend_module/0,
   # which detects the present chip and refuses to load a second runtime.
 
   @doc false
@@ -29,7 +29,7 @@ defmodule NxHailo.NIF.Backend do
   # shared object is loaded. No-op if HAILORT_LOGGER_PATH is already set.
   def ensure_hailort_log_dir do
     if System.get_env("HAILORT_LOGGER_PATH") in [nil, ""] do
-      dir = Application.get_env(:nx_hailo, :hailort_log_dir) || default_log_dir()
+      dir = Application.get_env(:bodge_hailo, :hailort_log_dir) || default_log_dir()
 
       if dir do
         _ = File.mkdir_p(dir)
@@ -48,16 +48,16 @@ defmodule NxHailo.NIF.Backend do
     quote bind_quoted: [so_name: so_name] do
       @so_name so_name
 
-      import NxHailo.NIF.Macro
+      import BodgeHailo.NIF.Macro
 
       def load_nif do
         # libhailort's logger is a static initializer that runs when this .so is
         # dlopen'd, so HAILORT_LOGGER_PATH has to be in the environment *before*
         # load_nif. On Nerves the default log dirs are read-only, so without this
         # the client-side detail behind a failed create is lost. Point it at a
-        # writable dir here (overridable via the env var or :nx_hailo config).
-        NxHailo.NIF.Backend.ensure_hailort_log_dir()
-        :erlang.load_nif(:filename.join(:code.priv_dir(:nx_hailo), ~c"#{@so_name}"), 0)
+        # writable dir here (overridable via the env var or :bodge_hailo config).
+        BodgeHailo.NIF.Backend.ensure_hailort_log_dir()
+        :erlang.load_nif(:filename.join(:code.priv_dir(:bodge_hailo), ~c"#{@so_name}"), 0)
       end
 
       # --- Vision (Nx inference) ---
@@ -106,23 +106,23 @@ defmodule NxHailo.NIF.Backend do
   end
 end
 
-defmodule NxHailo.NIF.Hailo8 do
+defmodule BodgeHailo.NIF.Hailo8 do
   @moduledoc false
-  # HailoRT 4.x backend (Hailo-8/8L). Loaded from priv/libnx_hailo8.so.
-  use NxHailo.NIF.Backend, "libnx_hailo8"
+  # HailoRT 4.x backend (Hailo-8/8L). Loaded from priv/libbodge_hailo8.so.
+  use BodgeHailo.NIF.Backend, "libbodge_hailo8"
 end
 
-defmodule NxHailo.NIF.Hailo10 do
+defmodule BodgeHailo.NIF.Hailo10 do
   @moduledoc false
-  # HailoRT 5.x backend (Hailo-10H). Loaded from priv/libnx_hailo10.so.
-  use NxHailo.NIF.Backend, "libnx_hailo10"
+  # HailoRT 5.x backend (Hailo-10H). Loaded from priv/libbodge_hailo10.so.
+  use BodgeHailo.NIF.Backend, "libbodge_hailo10"
 end
 
-defmodule NxHailo.NIF do
+defmodule BodgeHailo.NIF do
   @moduledoc false
   # Runtime dispatcher. Forwards each NIF call to the active backend module
-  # (chosen by `NxHailo.backend/0`) so existing call sites keep using
-  # `NxHailo.NIF.fun/n` while the chip is selected at runtime.
+  # (chosen by `BodgeHailo.backend/0`) so existing call sites keep using
+  # `BodgeHailo.NIF.fun/n` while the chip is selected at runtime.
 
   @funs [
     hailo_version: 0,
@@ -156,7 +156,7 @@ defmodule NxHailo.NIF do
     args = Macro.generate_arguments(arity, __MODULE__)
 
     def unquote(name)(unquote_splicing(args)) do
-      apply(NxHailo.backend_module(), unquote(name), [unquote_splicing(args)])
+      apply(BodgeHailo.backend_module(), unquote(name), [unquote_splicing(args)])
     end
   end
 end

@@ -1,7 +1,7 @@
-defmodule NxHailo.MixProject do
+defmodule BodgeHailo.MixProject do
   use Mix.Project
 
-  @app :nx_hailo
+  @app :bodge_hailo
   @version "0.1.0"
 
   def project do
@@ -17,11 +17,11 @@ defmodule NxHailo.MixProject do
     ]
   end
 
-  # nx_hailo builds one shared object per configured backend so the active chip
-  # can be selected at runtime (see NxHailo). Configure the staged HailoRT SDK
+  # bodge_hailo builds one shared object per configured backend so the active chip
+  # can be selected at runtime (see BodgeHailo). Configure the staged HailoRT SDK
   # dirs per backend:
   #
-  #     config :nx_hailo,
+  #     config :bodge_hailo,
   #       hailo8_include_dir:  ".../nbpr_hailo8/.../staging/usr/include",
   #       hailo8_lib_dir:      ".../nbpr_hailo8/.../staging/usr/lib",
   #       hailo10_include_dir: ".../nbpr_hailo10/.../staging/usr/include",
@@ -30,7 +30,7 @@ defmodule NxHailo.MixProject do
   # The legacy single-backend config (`:target` + `:hailort_include_dir` /
   # `:hailort_lib_dir`) still works and maps onto the matching backend.
   defp make_env do
-    get = &Application.get_env(:nx_hailo, &1)
+    get = &Application.get_env(:bodge_hailo, &1)
     legacy_target = get.(:target)
     legacy_inc = get.(:hailort_include_dir)
     legacy_lib = get.(:hailort_lib_dir)
@@ -50,7 +50,7 @@ defmodule NxHailo.MixProject do
   # Run "mix help compile.app" to learn about applications.
   def application do
     [
-      # :inets/:ssl/:public_key power NxHailo.Models HEF downloads over HTTPS.
+      # :inets/:ssl/:public_key power BodgeHailo.Models HEF downloads over HTTPS.
       extra_applications: [:logger, :runtime_tools, :inets, :ssl, :public_key]
     ]
   end

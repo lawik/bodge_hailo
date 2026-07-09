@@ -1,4 +1,4 @@
-defmodule NxHailo.API.VStreamInfo do
+defmodule BodgeHailo.API.VStreamInfo do
   @moduledoc """
   Represents detailed information for a single Hailo VStream.
   """

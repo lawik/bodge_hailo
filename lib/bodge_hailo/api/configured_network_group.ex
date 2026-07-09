@@ -1,4 +1,4 @@
-defmodule NxHailo.API.NetworkGroup do
+defmodule BodgeHailo.API.NetworkGroup do
   @moduledoc """
   Represents a configured network group on a VDevice.
   """

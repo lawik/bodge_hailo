@@ -1,5 +1,5 @@
 // Minimal dlopen NIF: a dependency-free shared object (links only libdl) that
-// lets NxHailo pre-load a backend's libhailort — and its unversioned proto /
+// lets BodgeHailo pre-load a backend's libhailort — and its unversioned proto /
 // spdlog helpers — from that backend's nbpr package priv dir, with RTLD_GLOBAL,
 // BEFORE loading the backend NIF itself. The Hailo-8 and Hailo-10 runtimes ship
 // their libs in separate priv dirs (never /usr/lib), so nothing for the wrong
@@ -48,4 +48,4 @@ static ERL_NIF_TERM dlopen_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv
 static ErlNifFunc nif_funcs[] = {
     {"dlopen", 1, dlopen_nif, 0}};
 
-ERL_NIF_INIT(Elixir.NxHailo.Loader, nif_funcs, nullptr, nullptr, nullptr, nullptr)
+ERL_NIF_INIT(Elixir.BodgeHailo.Loader, nif_funcs, nullptr, nullptr, nullptr, nullptr)

@@ -53,7 +53,7 @@ end
 current_user = fn ->
   case System.cmd("whoami", []) do
     {user, 0} -> String.trim(user)
-    _ -> "nx_hailo"
+    _ -> "bodge_hailo"
   end
 end
 
@@ -91,7 +91,7 @@ download_dir = opts[:download_dir] || Path.join(project_dir, "priv")
 
 Mix.install(
   [
-    {:nx_hailo, path: project_dir},
+    {:bodge_hailo, path: project_dir},
     {:req, "~> 0.5"},
     {:yaml_elixir, "~> 2.10"},
     {:jason, "~> 1.4"},
@@ -100,7 +100,7 @@ Mix.install(
     {:kino, "~> 0.14.0"}
   ],
   config: [
-    nx_hailo: [
+    bodge_hailo: [
       target: hailo_target,
       download_dir: download_dir
     ]

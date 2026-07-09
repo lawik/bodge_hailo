@@ -1,12 +1,12 @@
-defmodule NxHailo.API do
+defmodule BodgeHailo.API do
   @moduledoc false
   # Internal API for interacting with Hailo devices.
 
-  alias NxHailo.NIF
-  alias NxHailo.API.VDevice
-  alias NxHailo.API.NetworkGroup
-  alias NxHailo.API.Pipeline
-  alias NxHailo.API.VStreamInfo
+  alias BodgeHailo.NIF
+  alias BodgeHailo.API.VDevice
+  alias BodgeHailo.API.NetworkGroup
+  alias BodgeHailo.API.Pipeline
+  alias BodgeHailo.API.VStreamInfo
 
   @doc """
   Creates a new Hailo Virtual Device.

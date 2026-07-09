@@ -602,5 +602,5 @@ FINE_NIF(get_output_vstream_infos_from_ng, 1);
 FINE_NIF(get_input_vstream_infos_from_pipeline, 1);
 
 // Distinct module per backend so both NIFs can coexist in one BEAM; the Elixir
-// NxHailo.NIF dispatcher delegates to the runtime-selected backend module.
-FINE_INIT("Elixir.NxHailo.NIF.Hailo8");
+// BodgeHailo.NIF dispatcher delegates to the runtime-selected backend module.
+FINE_INIT("Elixir.BodgeHailo.NIF.Hailo8");
