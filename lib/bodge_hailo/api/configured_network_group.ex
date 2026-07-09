@@ -8,4 +8,12 @@ defmodule BodgeHailo.API.NetworkGroup do
             name: nil,
             input_vstream_infos: [],
             output_vstream_infos: []
+
+  @type t :: %__MODULE__{
+          ref: reference() | nil,
+          vdevice_ref: reference() | nil,
+          name: String.t() | nil,
+          input_vstream_infos: [BodgeHailo.API.VStreamInfo.t()],
+          output_vstream_infos: [BodgeHailo.API.VStreamInfo.t()]
+        }
 end

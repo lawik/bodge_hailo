@@ -15,6 +15,16 @@ defmodule BodgeHailo.Parsers.YoloV8 do
     """
 
     defstruct [:ymin, :ymax, :xmin, :xmax, :score, :class_name, :class_id]
+
+    @type t :: %__MODULE__{
+            ymin: number() | nil,
+            ymax: number() | nil,
+            xmin: number() | nil,
+            xmax: number() | nil,
+            score: number() | nil,
+            class_name: String.t() | nil,
+            class_id: integer() | nil
+          }
   end
 
   defmodule DetectedObject do
@@ -24,6 +34,16 @@ defmodule BodgeHailo.Parsers.YoloV8 do
     ((0, 0) is top-left corner and (height, width) is bottom-right corner)
     """
     defstruct [:ymin, :ymax, :xmin, :xmax, :score, :class_name, :class_id]
+
+    @type t :: %__MODULE__{
+            ymin: number() | nil,
+            ymax: number() | nil,
+            xmin: number() | nil,
+            xmax: number() | nil,
+            score: number() | nil,
+            class_name: String.t() | nil,
+            class_id: integer() | nil
+          }
   end
 
   @impl BodgeHailo.OutputParser
@@ -53,6 +73,7 @@ defmodule BodgeHailo.Parsers.YoloV8 do
 
   A list of `%DetectedObject{}` structs.
   """
+  @spec postprocess([RawDetectedObject.t()], {integer(), integer()}) :: [DetectedObject.t()]
   def postprocess(detected_objects, input_shape) do
     {input_height, input_width} = input_shape
 

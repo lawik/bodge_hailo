@@ -2,17 +2,18 @@ defmodule BodgeHailo.API do
   @moduledoc false
   # Internal API for interacting with Hailo devices.
 
-  alias BodgeHailo.NIF
-  alias BodgeHailo.API.VDevice
   alias BodgeHailo.API.NetworkGroup
   alias BodgeHailo.API.Pipeline
+  alias BodgeHailo.API.VDevice
   alias BodgeHailo.API.VStreamInfo
+  alias BodgeHailo.NIF
 
   @doc """
   Creates a new Hailo Virtual Device.
 
-  Returns `{:ok, %VDevice{}}` or `{:error, reason}`.
+  Returns `{:ok, VDevice.t()}` or `{:error, reason}`.
   """
+  @spec create_vdevice() :: {:ok, VDevice.t()} | {:error, term()}
   def create_vdevice() do
     if dev = :persistent_term.get({__MODULE__, :vdevice}, nil) do
       {:ok, dev}
@@ -33,11 +34,13 @@ defmodule BodgeHailo.API do
   Configures a network group on the given VDevice using a HEF file.
 
   Parameters:
-    - `vdevice`: The `%VDevice{}` struct.
+    - `vdevice`: The `VDevice.t()` struct.
     - `hef_path`: The path to the HEF file (string).
 
-  Returns `{:ok, %NetworkGroup{}}` or `{:error, reason}`.
+  Returns `{:ok, NetworkGroup.t()}` or `{:error, reason}`.
   """
+  @spec configure_network_group(VDevice.t(), binary()) ::
+          {:ok, NetworkGroup.t()} | {:error, term()}
   def configure_network_group(%VDevice{ref: vdevice_ref} = _vdevice, hef_path)
       when is_binary(hef_path) do
     with {:ok, ng_ref} <- NIF.configure_network_group(vdevice_ref, hef_path),
@@ -62,10 +65,11 @@ defmodule BodgeHailo.API do
   Creates an inference pipeline from a configured network group.
 
   Parameters:
-    - `network_group`: The `%NetworkGroup{}` struct.
+    - `network_group`: The `NetworkGroup.t()` struct.
 
-  Returns `{:ok, %Pipeline{}}` or `{:error, reason}`.
+  Returns `{:ok, Pipeline.t()}` or `{:error, reason}`.
   """
+  @spec create_pipeline(NetworkGroup.t()) :: {:ok, Pipeline.t()} | {:error, term()}
   def create_pipeline(%NetworkGroup{ref: ng_ref} = _network_group) do
     with {:ok, pipeline_ref} <- NIF.create_pipeline(ng_ref),
          {:ok, raw_input_infos} <- NIF.get_input_vstream_infos_from_pipeline(pipeline_ref),
@@ -87,7 +91,7 @@ defmodule BodgeHailo.API do
   Runs inference on the given pipeline with the provided input data.
 
   Parameters:
-    - `pipeline`: The `%Pipeline{}` struct.
+    - `pipeline`: The `Pipeline.t()` struct.
     - `input_data`: A map where keys are input vstream names (strings)
       and values are binaries containing the input data.
       Example: `%{ "input_layer1" => <<...>> }`
@@ -95,6 +99,7 @@ defmodule BodgeHailo.API do
   Returns `{:ok, output_data_map}` or `{:error, reason}`.
   The `output_data_map` is a map of output vstream names (strings) to binaries.
   """
+  @spec infer(Pipeline.t(), map()) :: {:ok, map()} | {:error, term()}
   def infer(
         %Pipeline{ref: pipeline_ref, input_vstream_infos: expected_infos} = _pipeline,
         input_data
@@ -111,8 +116,10 @@ defmodule BodgeHailo.API do
 
   @doc """
   Retrieves input vstream information for a configured resource.
-  Accepts either a `%NetworkGroup{}` or an `%Pipeline{}` struct.
+  Accepts either a `NetworkGroup.t()` or an `Pipeline.t()` struct.
   """
+  @spec get_input_vstream_infos(NetworkGroup.t() | Pipeline.t()) ::
+          {:ok, [VStreamInfo.t()]} | {:error, term()}
   def get_input_vstream_infos(%NetworkGroup{ref: ng_ref}) do
     case NIF.get_input_vstream_infos_from_ng(ng_ref) do
       {:ok, raw_infos} -> {:ok, Enum.map(raw_infos, &VStreamInfo.from_map/1)}
@@ -129,8 +136,10 @@ defmodule BodgeHailo.API do
 
   @doc """
   Retrieves output vstream information for a configured resource.
-  Accepts either a `%NetworkGroup{}` or an `%Pipeline{}` struct.
+  Accepts either a `NetworkGroup.t()` or an `Pipeline.t()` struct.
   """
+  @spec get_output_vstream_infos(NetworkGroup.t() | Pipeline.t()) ::
+          {:ok, [VStreamInfo.t()]} | {:error, term()}
   def get_output_vstream_infos(%NetworkGroup{ref: ng_ref}) do
     case NIF.get_output_vstream_infos_from_ng(ng_ref) do
       {:ok, raw_infos} -> {:ok, Enum.map(raw_infos, &VStreamInfo.from_map/1)}
@@ -156,30 +165,35 @@ defmodule BodgeHailo.API do
       Enum.filter(provided_names, fn name -> not Enum.member?(expected_names, name) end)
 
     cond do
-      length(missing_streams) > 0 ->
+      missing_streams != [] ->
         {:error, "Missing input for vstreams: #{inspect(missing_streams)}"}
 
-      length(extra_streams) > 0 ->
+      extra_streams != [] ->
         {:error, "Extra input for vstreams: #{inspect(extra_streams)}"}
 
       true ->
-        Enum.reduce_while(expected_infos, :ok, fn expected_info, _acc ->
-          stream_name = expected_info.name
-          expected_size = expected_info.frame_size
-          actual_data = input_data[stream_name]
-
-          unless is_binary(actual_data) do
-            {:halt, {:error, "Input data for vstream '#{stream_name}' must be a binary."}}
-          else
-            if byte_size(actual_data) != expected_size do
-              {:halt,
-               {:error,
-                "Invalid input data size for vstream '#{stream_name}'. Expected: #{expected_size}, Got: #{byte_size(actual_data)}"}}
-            else
-              {:cont, :ok}
-            end
-          end
+        Enum.reduce_while(expected_infos, :ok, fn info, _acc ->
+          validate_stream(info, input_data)
         end)
+    end
+  end
+
+  defp validate_stream(expected_info, input_data) do
+    stream_name = expected_info.name
+    expected_size = expected_info.frame_size
+    actual_data = input_data[stream_name]
+
+    cond do
+      not is_binary(actual_data) ->
+        {:halt, {:error, "Input data for vstream '#{stream_name}' must be a binary."}}
+
+      byte_size(actual_data) != expected_size ->
+        {:halt,
+         {:error,
+          "Invalid input data size for vstream '#{stream_name}'. Expected: #{expected_size}, Got: #{byte_size(actual_data)}"}}
+
+      true ->
+        {:cont, :ok}
     end
   end
 end

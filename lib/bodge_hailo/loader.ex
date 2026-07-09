@@ -8,7 +8,7 @@ defmodule BodgeHailo.Loader do
 
   @doc "Loads the loader NIF into this module. Idempotent."
   @spec load_nif() :: :ok | {:error, term()}
-  def load_nif do
+  def load_nif() do
     :erlang.load_nif(:filename.join(:code.priv_dir(:bodge_hailo), ~c"libbodge_hailo_loader"), 0)
   end
 

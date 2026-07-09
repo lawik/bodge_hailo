@@ -22,7 +22,7 @@ defmodule BodgeHailo.Models do
   Returns the directory where models are stored, creating it if needed.
   """
   @spec dir() :: binary()
-  def dir do
+  def dir() do
     d = Application.get_env(:bodge_hailo, :model_dir, default_dir())
     File.mkdir_p!(d)
     d
@@ -34,7 +34,7 @@ defmodule BodgeHailo.Models do
 
   @doc "Lists downloaded model files (basenames) in the model dir."
   @spec list() :: [binary()]
-  def list do
+  def list() do
     dir()
     |> File.ls!()
     |> Enum.reject(&String.ends_with?(&1, ".download"))
@@ -70,26 +70,24 @@ defmodule BodgeHailo.Models do
     final = Path.join(dest_dir, filename)
     tmp = final <> ".download"
 
-    cond do
-      File.exists?(final) and not Keyword.get(opts, :force, false) ->
-        Logger.info("bodge_hailo: model already present at #{final}")
+    if File.exists?(final) and not Keyword.get(opts, :force, false) do
+      Logger.info("bodge_hailo: model already present at #{final}")
+      {:ok, final}
+    else
+      _ = File.rm(tmp)
+      Logger.info("bodge_hailo: downloading #{url} -> #{final}")
+
+      with :ok <- fetch_to_file(url, tmp, opts),
+           :ok <- verify_checksum(tmp, Keyword.get(opts, :sha256)) do
+        File.rename!(tmp, final)
+        Logger.info("bodge_hailo: downloaded #{final} (#{byte_size_h(final)})")
         {:ok, final}
-
-      true ->
-        _ = File.rm(tmp)
-        Logger.info("bodge_hailo: downloading #{url} -> #{final}")
-
-        with :ok <- fetch_to_file(url, tmp, opts),
-             :ok <- verify_checksum(tmp, Keyword.get(opts, :sha256)) do
-          File.rename!(tmp, final)
-          Logger.info("bodge_hailo: downloaded #{final} (#{byte_size_h(final)})")
-          {:ok, final}
-        else
-          {:error, reason} = err ->
-            _ = File.rm(tmp)
-            Logger.error("bodge_hailo: download failed: #{inspect(reason)}")
-            err
-        end
+      else
+        {:error, reason} = err ->
+          _ = File.rm(tmp)
+          Logger.error("bodge_hailo: download failed: #{inspect(reason)}")
+          err
+      end
     end
   end
 
@@ -148,7 +146,7 @@ defmodule BodgeHailo.Models do
   defp verify_checksum(path, expected) when is_binary(expected) do
     actual =
       path
-      |> File.stream!([], 2 * 1024 * 1024)
+      |> File.stream!(2 * 1024 * 1024)
       |> Enum.reduce(:crypto.hash_init(:sha256), &:crypto.hash_update(&2, &1))
       |> :crypto.hash_final()
       |> Base.encode16(case: :lower)
@@ -172,7 +170,7 @@ defmodule BodgeHailo.Models do
     end
   end
 
-  defp default_dir do
+  defp default_dir() do
     base = if File.dir?("/data"), do: "/data", else: System.tmp_dir!()
     Path.join([base, "bodge_hailo", "models"])
   end

@@ -28,6 +28,7 @@ defmodule BodgeHailo.API.VStreamInfo do
           quant_info: map() | nil
         }
 
+  @spec from_map(map()) :: t()
   def from_map(map) when is_map(map) do
     attrs =
       for key <- Map.keys(Map.from_struct(%__MODULE__{})), into: %{} do

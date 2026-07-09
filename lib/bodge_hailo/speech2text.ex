@@ -51,26 +51,30 @@ defmodule BodgeHailo.Speech2Text do
   @spec load(binary(), keyword()) :: {:ok, t()} | {:error, term()}
   def load(hef_path, opts \\ []) when is_binary(hef_path) do
     case Keyword.get(opts, :share) do
-      nil ->
-        with {:ok, vdevice} <- NIF.llm_create_vdevice() do
-          case NIF.s2t_load(vdevice, hef_path) do
-            {:ok, ref} ->
-              {:ok, %__MODULE__{vdevice: vdevice, ref: ref, name: Path.basename(hef_path)}}
+      nil -> load_standalone(hef_path)
+      share -> load_shared(hef_path, shared_vdevice(share))
+    end
+  end
 
-            {:error, _} = err ->
-              # Same handle hygiene as BodgeHailo.LLM.load/2: release the fresh
-              # vdevice now instead of holding the device until GC.
-              _ = NIF.llm_release_vdevice(vdevice)
-              err
-          end
-        end
-
-      share ->
-        vdevice = shared_vdevice(share)
-
-        with {:ok, ref} <- NIF.s2t_load(vdevice, hef_path) do
+  # Standalone: create a fresh vdevice, and release it if the model fails to
+  # load rather than holding the device until GC.
+  defp load_standalone(hef_path) do
+    with {:ok, vdevice} <- NIF.llm_create_vdevice() do
+      case NIF.s2t_load(vdevice, hef_path) do
+        {:ok, ref} ->
           {:ok, %__MODULE__{vdevice: vdevice, ref: ref, name: Path.basename(hef_path)}}
-        end
+
+        {:error, _} = err ->
+          _ = NIF.llm_release_vdevice(vdevice)
+          err
+      end
+    end
+  end
+
+  # Shared: reuse a caller-owned vdevice (e.g. an LLM's) and never release it.
+  defp load_shared(hef_path, vdevice) do
+    with {:ok, ref} <- NIF.s2t_load(vdevice, hef_path) do
+      {:ok, %__MODULE__{vdevice: vdevice, ref: ref, name: Path.basename(hef_path)}}
     end
   end
 

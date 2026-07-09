@@ -3,4 +3,6 @@ defmodule BodgeHailo.API.VDevice do
   Represents a Hailo Virtual Device.
   """
   defstruct ref: nil
+
+  @type t :: %__MODULE__{ref: reference() | nil}
 end

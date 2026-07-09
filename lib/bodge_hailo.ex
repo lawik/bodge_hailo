@@ -6,8 +6,9 @@ defmodule BodgeHailo do
   using Hailo AI accelerators through HailoRT.
   """
 
-  alias BodgeHailo.Model
   alias BodgeHailo.API
+  alias BodgeHailo.Model
+  alias BodgeHailo.NIF.Backend
 
   @backends %{hailo8: BodgeHailo.NIF.Hailo8, hailo10: BodgeHailo.NIF.Hailo10}
 
@@ -35,7 +36,8 @@ defmodule BodgeHailo do
   is ever loaded per VM (their libhailort versions can't coexist in a process);
   the first call through `BodgeHailo.NIF` locks the choice in.
   """
-  def backend do
+  @spec backend() :: :hailo8 | :hailo10
+  def backend() do
     Application.get_env(:bodge_hailo, :backend) || detected_backend() || :hailo8
   end
 
@@ -46,6 +48,7 @@ defmodule BodgeHailo do
   routing to the other one raises (see `backend/0`). A VM restart (reboot on
   Nerves) is required to switch chips.
   """
+  @spec put_backend(:hailo8 | :hailo10) :: :ok
   def put_backend(backend) when backend in [:hailo8, :hailo10] do
     Application.put_env(:bodge_hailo, :backend, backend)
   end
@@ -56,7 +59,8 @@ defmodule BodgeHailo do
   Hailo-10H). A chip whose driver isn't loaded is not usable and not listed.
   Returns `[]` off-target.
   """
-  def detected_chips do
+  @spec detected_chips() :: [:hailo8 | :hailo10]
+  def detected_chips() do
     for dev <- Path.wildcard("/sys/bus/pci/devices/*"),
         {:ok, driver} <- [File.read_link(Path.join(dev, "driver"))],
         backend = @pci_driver_backends[Path.basename(driver)],
@@ -68,7 +72,8 @@ defmodule BodgeHailo do
   The backend for the one chip present, or nil when none or several are
   detected (then config decides).
   """
-  def detected_backend do
+  @spec detected_backend() :: :hailo8 | :hailo10 | nil
+  def detected_backend() do
     case detected_chips() do
       [backend] -> backend
       _ -> nil
@@ -79,13 +84,15 @@ defmodule BodgeHailo do
   The backend whose libhailort runtime is loaded in this VM, or nil if none
   has been loaded yet.
   """
-  def loaded_runtime, do: :persistent_term.get(@runtime_key, nil)
+  @spec loaded_runtime() :: :hailo8 | :hailo10 | nil
+  def loaded_runtime(), do: :persistent_term.get(@runtime_key, nil)
 
   @doc false
   # Resolves the active backend to its NIF module and makes sure that module's
   # NIF is loaded. Used by BodgeHailo.NIF to route each call. Raises on an unknown
   # backend value or when a different runtime is already loaded in this VM.
-  def backend_module do
+  @spec backend_module() :: module()
+  def backend_module() do
     backend = backend()
 
     case Map.fetch(@backends, backend) do
@@ -144,7 +151,7 @@ defmodule BodgeHailo do
       dir ->
         # libhailort's static init (spdlog) needs a writable log dir; set it
         # before the first dlopen, as load_nif/0 does before loading the NIF.
-        BodgeHailo.NIF.Backend.ensure_hailort_log_dir()
+        Backend.ensure_hailort_log_dir()
         ensure_loader!()
         preload_dir!(backend, dir)
     end
@@ -162,11 +169,16 @@ defmodule BodgeHailo do
     end
   end
 
-  defp ensure_loader! do
+  defp ensure_loader!() do
     case BodgeHailo.Loader.load_nif() do
-      :ok -> :ok
-      {:error, {:reload, _}} -> :ok
-      {:error, reason} -> raise "BodgeHailo: could not load the dlopen loader NIF: #{inspect(reason)}"
+      :ok ->
+        :ok
+
+      {:error, {:reload, _}} ->
+        :ok
+
+      {:error, reason} ->
+        raise "BodgeHailo: could not load the dlopen loader NIF: #{inspect(reason)}"
     end
   end
 
@@ -191,7 +203,9 @@ defmodule BodgeHailo do
         :ok
 
       loaded == [] ->
-        errors = Enum.map(failed, fn lib -> {Path.basename(lib), BodgeHailo.Loader.dlopen(lib)} end)
+        errors =
+          Enum.map(failed, fn lib -> {Path.basename(lib), BodgeHailo.Loader.dlopen(lib)} end)
+
         raise "BodgeHailo: failed to pre-load #{backend} libhailort from #{dir}: #{inspect(errors)}"
 
       true ->
@@ -203,7 +217,8 @@ defmodule BodgeHailo do
   Lists the backends whose NIF shared object is actually present in `priv/`
   (i.e. was built into this firmware). Useful for a boot-time sanity check.
   """
-  def available_backends do
+  @spec available_backends() :: [:hailo8 | :hailo10]
+  def available_backends() do
     priv = :code.priv_dir(:bodge_hailo)
 
     for {backend, so} <- [{:hailo8, ~c"libbodge_hailo8.so"}, {:hailo10, ~c"libbodge_hailo10.so"}],
@@ -222,6 +237,7 @@ defmodule BodgeHailo do
 
   Returns `{:ok, %BodgeHailo.Model{}}` or `{:error, reason}`.
   """
+  @spec load(binary()) :: {:ok, Model.t()} | {:error, term()}
   def load(hef_path) when is_binary(hef_path) do
     with {:ok, vdevice} <- API.create_vdevice(),
          {:ok, ng} <- API.configure_network_group(vdevice, hef_path),
@@ -248,6 +264,7 @@ defmodule BodgeHailo do
   Returns `{:ok, output_data_map}` or `{:error, reason}`.
   The `output_data_map` will have string keys for output vstream names.
   """
+  @spec infer(Model.t(), map(), module(), keyword()) :: {:ok, term()} | {:error, term()}
   def infer(
         %Model{
           pipeline:
@@ -274,34 +291,31 @@ defmodule BodgeHailo do
     if length(input_vstream_infos) != map_size(inputs) do
       {:error, "Number of input vstream infos does not match number of inputs"}
     else
-      result =
-        Enum.reduce_while(input_vstream_infos, {[], 0}, fn vstream_info, {acc, index} ->
-          key = vstream_info.name
-          input = Map.get(inputs, key)
-
-          shape_size = vstream_info.shape |> Map.values() |> Enum.product()
-
-          cond do
-            is_nil(input) ->
-              {:halt, {:error, "Input #{key} not found in inputs"}}
-
-            shape_size != Nx.size(input) ->
-              {:halt,
-               {:error,
-                "Size for input #{index} does not match vstream info shape size. Expected #{inspect(vstream_info.shape)}, got #{inspect(Nx.shape(input))}"}}
-
-            true ->
-              {:cont, {[{key, Nx.to_binary(input)} | acc], index + 1}}
-          end
-        end)
-
-      case result do
-        {:error, reason} ->
-          {:error, reason}
-
-        {inputs, _} ->
-          {:ok, Map.new(inputs)}
+      input_vstream_infos
+      |> Enum.reduce_while({[], 0}, &encode_input(&1, inputs, &2))
+      |> case do
+        {:error, reason} -> {:error, reason}
+        {encoded, _} -> {:ok, Map.new(encoded)}
       end
+    end
+  end
+
+  defp encode_input(vstream_info, inputs, {acc, index}) do
+    key = vstream_info.name
+    input = Map.get(inputs, key)
+    shape_size = vstream_info.shape |> Map.values() |> Enum.product()
+
+    cond do
+      is_nil(input) ->
+        {:halt, {:error, "Input #{key} not found in inputs"}}
+
+      shape_size != Nx.size(input) ->
+        {:halt,
+         {:error,
+          "Size for input #{index} does not match vstream info shape size. Expected #{inspect(vstream_info.shape)}, got #{inspect(Nx.shape(input))}"}}
+
+      true ->
+        {:cont, {[{key, Nx.to_binary(input)} | acc], index + 1}}
     end
   end
 end

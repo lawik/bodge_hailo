@@ -27,7 +27,8 @@ defmodule BodgeHailo.NIF.Backend do
   @doc false
   # Ensure libhailort has a writable directory for its `hailort.log` before the
   # shared object is loaded. No-op if HAILORT_LOGGER_PATH is already set.
-  def ensure_hailort_log_dir do
+  @spec ensure_hailort_log_dir() :: :ok
+  def ensure_hailort_log_dir() do
     if System.get_env("HAILORT_LOGGER_PATH") in [nil, ""] do
       dir = Application.get_env(:bodge_hailo, :hailort_log_dir) || default_log_dir()
 
@@ -40,7 +41,7 @@ defmodule BodgeHailo.NIF.Backend do
     :ok
   end
 
-  defp default_log_dir do
+  defp default_log_dir() do
     if File.dir?("/data"), do: "/data", else: System.tmp_dir()
   end
 
@@ -50,12 +51,13 @@ defmodule BodgeHailo.NIF.Backend do
 
       import BodgeHailo.NIF.Macro
 
-      def load_nif do
+      def load_nif() do
         # libhailort's logger is a static initializer that runs when this .so is
         # dlopen'd, so HAILORT_LOGGER_PATH has to be in the environment *before*
         # load_nif. On Nerves the default log dirs are read-only, so without this
         # the client-side detail behind a failed create is lost. Point it at a
         # writable dir here (overridable via the env var or :bodge_hailo config).
+        # credo:disable-for-next-line Credo.Check.Design.AliasUsage
         BodgeHailo.NIF.Backend.ensure_hailort_log_dir()
         :erlang.load_nif(:filename.join(:code.priv_dir(:bodge_hailo), ~c"#{@so_name}"), 0)
       end
@@ -155,6 +157,7 @@ defmodule BodgeHailo.NIF do
   for {name, arity} <- @funs do
     args = Macro.generate_arguments(arity, __MODULE__)
 
+    # credo:disable-for-next-line Credo.Check.Readability.Specs
     def unquote(name)(unquote_splicing(args)) do
       apply(BodgeHailo.backend_module(), unquote(name), [unquote_splicing(args)])
     end
