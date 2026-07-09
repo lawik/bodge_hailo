@@ -81,6 +81,25 @@ defmodule BodgeHailo do
   end
 
   @doc """
+  The concrete device architecture HailoRT reports for the present chip, e.g.
+  `:hailo8`, `:hailo8l`, or `:hailo10h`.
+
+  Unlike `detected_chips/0` (which reads the PCI driver and so cannot tell a
+  Hailo-8 from a Hailo-8L — they share the `hailo` driver), this asks the device
+  itself, so it distinguishes the 8-series variants. Use it to pick the matching
+  compiled HEF (see `BodgeHailo.Models.zoo_url/2`).
+
+  Opens a VDevice on the active backend, so it needs the NIF loaded and the chip
+  present; returns `{:error, reason}` otherwise.
+  """
+  @spec device_architecture() :: {:ok, atom()} | {:error, term()}
+  def device_architecture() do
+    with {:ok, vdevice} <- API.create_vdevice() do
+      BodgeHailo.NIF.device_architecture(vdevice.ref)
+    end
+  end
+
+  @doc """
   The backend whose libhailort runtime is loaded in this VM, or nil if none
   has been loaded yet.
   """

@@ -49,22 +49,51 @@ Elixir `~> 1.18` / compatible OTP.
 
 ## Getting Models
 
-Models are **not** shipped in firmware `priv/` — HEFs (especially LLMs) are large, and on a Nerves device `priv/` is read-only. Download them at runtime to a writable dir with `BodgeHailo.Models`:
+Models are **not** shipped in firmware `priv/` — HEFs (especially LLMs) are large, and on a Nerves device `priv/` is read-only. Download them at runtime to a writable dir with `BodgeHailo.Models`, and let the library fetch the HEF that matches the attached chip:
 
 ```elixir
-{:ok, hef} = BodgeHailo.Models.download("https://.../yolov8m.hef")
+# Auto-detect Hailo-8 vs Hailo-8L (etc.) and fetch the matching vision HEF
+{:ok, hef}   = BodgeHailo.Models.download_for_device("yolov8m")
 {:ok, model} = BodgeHailo.load(hef)
+
+# ...or resolve the variant yourself
+{:ok, arch}  = BodgeHailo.device_architecture()      # => {:ok, :hailo8l}
+url          = BodgeHailo.Models.zoo_url("yolov8m", arch)
+{:ok, hef}   = BodgeHailo.Models.download(url)
 ```
 
 `download/2` streams to `<data>/bodge_hailo/models` (`/data` on Nerves, the system temp dir off-device; override with `config :bodge_hailo, model_dir: ...` or the `:dir` option), optionally verifies a `:sha256`, and skips the download if the file is already present. See also `Models.dir/0`, `path/1`, `list/0`, `delete/1`.
 
-Compiled **vision** HEFs come from the public [Hailo Model Zoo](https://github.com/hailo-ai/hailo_model_zoo) S3 bucket, which offers stable per-version URLs:
+### Picking the right variant
+
+`hailo8` and `hailo8l` HEFs are **separate compilations** and are not interchangeable, but the two chips share the `hailo` PCI driver, so `detected_chips/0` can't tell them apart. `BodgeHailo.device_architecture/0` asks HailoRT directly and returns `:hailo8`, `:hailo8l`, `:hailo10h`, `:hailo15h`, etc. — use it (or `Models.download_for_device/2`, which calls it for you) to select the matching HEF.
+
+### Official HEF URLs
+
+**Vision** (detection, pose, segmentation, ...) — public [Hailo Model Zoo](https://github.com/hailo-ai/hailo_model_zoo) S3 bucket, one directory per device variant:
 
 ```
 https://hailo-model-zoo.s3.eu-west-2.amazonaws.com/ModelZoo/Compiled/<version>/<device>/<model>.hef
 ```
 
-(match the version to `hailortcli --version`). **LLM / Speech2Text** HEFs for Hailo-10 are not in that bucket — get them from the Hailo Developer Zone or Hugging Face. For a runnable YOLOv8 example see [`livebooks/download_models.livemd`](livebooks/download_models.livemd).
+| Chip | `<device>` | `<version>` (at time of writing) | HailoRT |
+|---|---|---|---|
+| Hailo-8 | `hailo8` | `v2.17.0` | 4.x |
+| Hailo-8L | `hailo8l` | `v2.17.0` | 4.x |
+| Hailo-10H | `hailo10h` | `v5.1.1` | 5.x |
+| Hailo-15H / 15M | `hailo15h` / `hailo15m` | `v2.17.0` | 4.x |
+
+Match `<version>` to your `hailortcli --version`; the per-device model lists live in the [model-zoo docs](https://github.com/hailo-ai/hailo_model_zoo/tree/master/docs/public_models). `BodgeHailo.Models.zoo_url/3` builds these (its defaults track the versions above; override with `:version`).
+
+**GenAI** (LLM / VLM / Whisper, Hailo-10H) — published **separately** on `dev-public.hailo.ai`. Note the Hugging Face links in the GenAI repo point at the *source* models, **not** the compiled HEFs:
+
+```
+https://dev-public.hailo.ai/<version>/blob/<Model>.hef
+```
+
+e.g. `.../v5.3.0/blob/Qwen2.5-1.5B-Instruct.hef`, `Llama3.2-1B-Instruct.hef`, `DeepSeek-R1-Distill-Qwen-1.5B.hef`, `Whisper-Base.hef`. The full catalogue (exact names + versions) is the [`hailo_model_zoo_genai`](https://github.com/hailo-ai/hailo_model_zoo_genai/blob/main/docs/MODELS.rst) repo (which also ships Hailo-Ollama, an Ollama-compatible puller, and a Developer Zone `.deb`). `BodgeHailo.Models.genai_url/2` builds these.
+
+For a runnable YOLOv8 example see [`livebooks/download_models.livemd`](livebooks/download_models.livemd).
 
 ## Livebooks
 

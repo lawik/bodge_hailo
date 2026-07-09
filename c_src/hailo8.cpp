@@ -580,6 +580,61 @@ fine::Term infer(ErlNifEnv *env, fine::Term pipeline_term,
   return fine_ok(env, output_map);
 }
 
+// Map the HailoRT device architecture to a lowercase model-zoo device slug
+// (the same slug used in the compiled-HEF download path). Only values common to
+// HailoRT 4.x and 5.x are referenced, so this compiles against both SDKs.
+static fine::Atom arch_atom(hailo_device_architecture_t arch) {
+  switch (arch) {
+  case HAILO_ARCH_HAILO8_A0:
+  case HAILO_ARCH_HAILO8:
+    return fine::Atom("hailo8");
+  case HAILO_ARCH_HAILO8L:
+    return fine::Atom("hailo8l");
+  case HAILO_ARCH_HAILO10H:
+    return fine::Atom("hailo10h");
+  case HAILO_ARCH_HAILO15H:
+    return fine::Atom("hailo15h");
+  case HAILO_ARCH_HAILO15L:
+    return fine::Atom("hailo15l");
+  case HAILO_ARCH_HAILO15M:
+    return fine::Atom("hailo15m");
+  default:
+    return fine::Atom("unknown");
+  }
+}
+
+// Concrete architecture of the physical device behind a VDevice (e.g. :hailo8
+// vs :hailo8l) so the caller can pick the matching compiled HEF.
+fine::Term device_architecture(ErlNifEnv *env,
+                               fine::Term vdevice_resource_term) {
+  fine::ResourcePtr<VDeviceResource> vdevice_res;
+  try {
+    vdevice_res = fine::decode<fine::ResourcePtr<VDeviceResource>>(
+        env, vdevice_resource_term);
+  } catch (const std::exception &e) {
+    return fine_error_string(env, "Invalid VDevice resource");
+  }
+
+  auto physical = vdevice_res->vdevice->get_physical_devices();
+  if (!physical) {
+    return fine_error_string(env, "Failed to get physical devices: " +
+                                      std::to_string(physical.status()));
+  }
+
+  auto &devices = physical.value();
+  if (devices.empty()) {
+    return fine_error_string(env, "No physical device found");
+  }
+
+  auto arch = devices[0].get().get_architecture();
+  if (!arch) {
+    return fine_error_string(env, "Failed to get device architecture: " +
+                                      std::to_string(arch.status()));
+  }
+
+  return fine_ok(env, arch_atom(arch.value()));
+}
+
 fine::Term hailo_version(ErlNifEnv *env) {
   return fine::encode(env, fine::Atom("hailo8"));
 }
@@ -592,6 +647,7 @@ fine::Term hailo_version(ErlNifEnv *env) {
 
 // Register NIF functions (same names as v5 so Elixir API is identical)
 FINE_NIF(hailo_version, 0);
+FINE_NIF(device_architecture, 1);
 FINE_NIF(create_pipeline, 1);
 FINE_NIF(get_output_vstream_infos_from_pipeline, 1);
 FINE_NIF(infer, 2);

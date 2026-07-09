@@ -18,6 +18,16 @@ defmodule BodgeHailo.Models do
 
   require Logger
 
+  @model_zoo_base "https://hailo-model-zoo.s3.eu-west-2.amazonaws.com/ModelZoo/Compiled"
+  @genai_base "https://dev-public.hailo.ai"
+
+  # Default model-zoo versions (bump as Hailo publishes newer ones). 8-series
+  # vision HEFs live under the v2.x model zoo; Hailo-10H vision under v5.x.
+  @zoo_version_8 "v2.17.0"
+  @zoo_version_10h "v5.1.1"
+  # GenAI (LLM / VLM / Whisper) HEFs are versioned separately on dev-public.
+  @genai_version "v5.3.0"
+
   @doc """
   Returns the directory where models are stored, creating it if needed.
   """
@@ -91,7 +101,62 @@ defmodule BodgeHailo.Models do
     end
   end
 
+  @doc """
+  URL of a compiled **vision** HEF in the public Hailo Model Zoo, for a specific
+  device architecture (`:hailo8`, `:hailo8l`, `:hailo10h`, `:hailo15h`, ...).
+
+  Pass `arch` from `BodgeHailo.device_architecture/0` to fetch the variant that
+  matches the attached chip. `opts[:version]` overrides the model-zoo version.
+
+      iex> BodgeHailo.Models.zoo_url("yolov8m", :hailo8l)
+      "https://hailo-model-zoo.s3.eu-west-2.amazonaws.com/ModelZoo/Compiled/v2.17.0/hailo8l/yolov8m.hef"
+  """
+  @spec zoo_url(binary(), atom(), keyword()) :: binary()
+  def zoo_url(model_name, arch, opts \\ []) when is_binary(model_name) and is_atom(arch) do
+    version = opts[:version] || default_zoo_version(arch)
+    "#{@model_zoo_base}/#{version}/#{device_slug(arch)}/#{ensure_hef(model_name)}"
+  end
+
+  @doc """
+  URL of a compiled **GenAI** HEF (LLM / VLM / Whisper) for Hailo-10H. These are
+  published separately from the vision model zoo, on `dev-public.hailo.ai` (not
+  Hugging Face, which only hosts the source models). `opts[:version]` overrides.
+
+      iex> BodgeHailo.Models.genai_url("Qwen2.5-1.5B-Instruct")
+      "https://dev-public.hailo.ai/v5.3.0/blob/Qwen2.5-1.5B-Instruct.hef"
+  """
+  @spec genai_url(binary(), keyword()) :: binary()
+  def genai_url(model_name, opts \\ []) when is_binary(model_name) do
+    version = opts[:version] || @genai_version
+    "#{@genai_base}/#{version}/blob/#{ensure_hef(model_name)}"
+  end
+
+  @doc """
+  Detects the attached chip's architecture and downloads the matching vision HEF
+  from the model zoo (combines `BodgeHailo.device_architecture/0`, `zoo_url/3`
+  and `download/2`). Returns `{:ok, path}` or `{:error, reason}`.
+  """
+  @spec download_for_device(binary(), keyword()) :: {:ok, binary()} | {:error, term()}
+  def download_for_device(model_name, opts \\ []) when is_binary(model_name) do
+    with {:ok, arch} <- BodgeHailo.device_architecture() do
+      model_name
+      |> zoo_url(arch, opts)
+      |> download(opts)
+    end
+  end
+
+  @doc "Model-zoo device slug for an architecture atom (e.g. `:hailo8l` -> `\"hailo8l\"`)."
+  @spec device_slug(atom()) :: binary()
+  def device_slug(arch) when is_atom(arch), do: Atom.to_string(arch)
+
   # --- internals ---------------------------------------------------------
+
+  defp default_zoo_version(:hailo10h), do: @zoo_version_10h
+  defp default_zoo_version(_arch), do: @zoo_version_8
+
+  defp ensure_hef(name) do
+    if String.ends_with?(name, ".hef"), do: name, else: name <> ".hef"
+  end
 
   defp fetch_to_file(url, tmp, opts) do
     _ = Application.ensure_all_started(:inets)
