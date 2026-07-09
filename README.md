@@ -16,37 +16,61 @@ This fork ("bodge" = a rough-and-ready hack) adds runtime hailo8/hailo10 backend
 
 ## Requirements
 
-- **HailoRT** must be available at build time (the NIF links `-lhailort` and includes `hailo/hailort.hpp`):
-  - **Hailo-8 / 8L / 8R**: HailoRT 4.x (`hailo8` branch of the [hailort repo](https://github.com/hailo-ai/hailort)) builds `libbodge_hailo8.so`.
-  - **Hailo-10H / 15**: HailoRT 5.x (master) builds `libbodge_hailo10.so`.
-  - See <https://hailo.ai/developer-zone/software-downloads/> for official packages.
-- Point each backend at its staged SDK via config (set one or both; both lets the chip be chosen at runtime):
+HailoRT is needed both to **build** and to **run** the NIF.
 
-  ```elixir
-  config :bodge_hailo,
-    hailo8_include_dir:  ".../include",  hailo8_lib_dir:  ".../lib",
-    hailo10_include_dir: ".../include",  hailo10_lib_dir: ".../lib"
-  ```
+**Build time** — the NIF compiles against `hailo/hailort.hpp` and links `-lhailort`:
 
-  The legacy single-backend config (`:target` + `:hailort_include_dir` / `:hailort_lib_dir`) still works and maps onto the matching backend.
-- **On a plain host without the SDK the NIF build is skipped** (a no-op) so the Elixir compiles and the linters/tests run; the NIF stubs raise `:nif_not_loaded` if actually called. A device build sets the `HAILORTx` dirs and compiles the backends.
-- Elixir `~> 1.18` / compatible OTP.
+- **Hailo-8 / 8L / 8R**: HailoRT 4.x (`hailo8` branch of the [hailort repo](https://github.com/hailo-ai/hailort)) builds `libbodge_hailo8.so`.
+- **Hailo-10H / 15**: HailoRT 5.x (master) builds `libbodge_hailo10.so`.
+- See <https://hailo.ai/developer-zone/software-downloads/> for official packages.
+
+Point each backend at its staged SDK (set one or both; building both lets the chip be chosen at runtime):
+
+```elixir
+config :bodge_hailo,
+  hailo8_include_dir:  ".../include",  hailo8_lib_dir:  ".../lib",
+  hailo10_include_dir: ".../include",  hailo10_lib_dir: ".../lib"
+```
+
+**Runtime** — `libhailort.so` (matching major, 4.x or 5.x) must be loadable on the device. The NIF loads it via `dlopen` before loading itself, from the backend's runtime lib dir when set:
+
+```elixir
+config :bodge_hailo,
+  # a path string, or {:priv, otp_app, subdir} resolved against that app's priv
+  hailo8_runtime_lib_dir:  {:priv, :nbpr_hailo8, "runtime/lib"},
+  hailo10_runtime_lib_dir: "/usr/lib"
+```
+
+With no runtime lib dir set, `libhailort.so` must already be on the default loader path.
+
+**Host without the SDK** — the NIF build is skipped (a no-op) so the Elixir compiles and the linters/tests run; the stubs raise `:nif_not_loaded` if called.
+
+Elixir `~> 1.18` / compatible OTP.
 
 ## Getting Models
 
-You need a compiled `.hef` file in `priv/` before running inference. Pre-compiled HEFs live in the [Hailo Model Zoo](https://github.com/hailo-ai/hailo_model_zoo):
+Models are **not** shipped in firmware `priv/` — HEFs (especially LLMs) are large, and on a Nerves device `priv/` is read-only. Download them at runtime to a writable dir with `BodgeHailo.Models`:
+
+```elixir
+{:ok, hef} = BodgeHailo.Models.download("https://.../yolov8m.hef")
+{:ok, model} = BodgeHailo.load(hef)
+```
+
+`download/2` streams to `<data>/bodge_hailo/models` (`/data` on Nerves, the system temp dir off-device; override with `config :bodge_hailo, model_dir: ...` or the `:dir` option), optionally verifies a `:sha256`, and skips the download if the file is already present. See also `Models.dir/0`, `path/1`, `list/0`, `delete/1`.
+
+Compiled **vision** HEFs come from the public [Hailo Model Zoo](https://github.com/hailo-ai/hailo_model_zoo) S3 bucket, which offers stable per-version URLs:
 
 ```
 https://hailo-model-zoo.s3.eu-west-2.amazonaws.com/ModelZoo/Compiled/<version>/<device>/<model>.hef
 ```
 
-Use the model-zoo version matching your HailoRT version (`hailortcli --version`). For a runnable example that downloads YOLOv8m and the COCO labels, see [`livebooks/download_models.livemd`](livebooks/download_models.livemd).
+(match the version to `hailortcli --version`). **LLM / Speech2Text** HEFs for Hailo-10 are not in that bucket — get them from the Hailo Developer Zone or Hugging Face. For a runnable YOLOv8 example see [`livebooks/download_models.livemd`](livebooks/download_models.livemd).
 
 ## Livebooks
 
 The livebooks in `livebooks/` run against an Elixir node on the device with the Hailo hardware (Livebook **Attached Node** runtime). Start the node with `./scripts/start_node.exs` (auto-detects the `eth0` IP; pass `--node-ip` otherwise), then connect Livebook to the printed node name and cookie.
 
-- [`livebooks/download_models.livemd`](livebooks/download_models.livemd) — downloads a `.hef` model and COCO labels to `priv/`
+- [`livebooks/download_models.livemd`](livebooks/download_models.livemd) — downloads a `.hef` model and generates the COCO labels (target dir via `DOWNLOAD_DIR`)
 - [`livebooks/remote_device_inference.livemd`](livebooks/remote_device_inference.livemd) — runs YOLOv8 inference from the camera
 
 ## Usage
@@ -55,8 +79,9 @@ The livebooks in `livebooks/` run against an Elixir node on the device with the 
 # Select a backend (or let it auto-detect the present chip)
 BodgeHailo.put_backend(:hailo8)
 
-# Load a model and run inference through an output parser
-{:ok, model} = BodgeHailo.load("priv/yolov8m.hef")
+# Fetch a model to a writable dir, then load it and run inference through a parser
+{:ok, hef} = BodgeHailo.Models.download("https://.../yolov8m.hef")
+{:ok, model} = BodgeHailo.load(hef)
 
 {:ok, results} =
   BodgeHailo.infer(model, %{"images" => input_tensor}, BodgeHailo.Parsers.YoloV8,
