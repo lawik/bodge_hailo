@@ -57,7 +57,10 @@ BodgeHailo.put_backend(:hailo8)
 
 # Load a model and run inference through an output parser
 {:ok, model} = BodgeHailo.load("priv/yolov8m.hef")
-{:ok, results} = BodgeHailo.infer(model, %{"images" => input_tensor}, BodgeHailo.Models.YoloV8)
+
+{:ok, results} =
+  BodgeHailo.infer(model, %{"images" => input_tensor}, BodgeHailo.Parsers.YoloV8,
+    key: "output_layer", classes: coco_classes)
 ```
 
 See [`examples/nerves_example`](examples/nerves_example) for a full Nerves project.
