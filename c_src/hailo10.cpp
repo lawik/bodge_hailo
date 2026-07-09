@@ -381,17 +381,18 @@ static fine::Atom arch_atom(hailo_device_architecture_t arch) {
 
 // Concrete architecture of the physical device behind a VDevice (e.g. :hailo10h)
 // so the caller can pick the matching compiled HEF.
-fine::Term device_architecture(ErlNifEnv *env,
-                               fine::Term vdevice_resource_term) {
-  fine::ResourcePtr<VDeviceResource> vdevice_res;
-  try {
-    vdevice_res = fine::decode<fine::ResourcePtr<VDeviceResource>>(
-        env, vdevice_resource_term);
-  } catch (const std::exception &e) {
-    return fine_error_string(env, "Invalid VDevice resource");
+fine::Term device_architecture(ErlNifEnv *env) {
+  // Create a throwaway VDevice just to read the architecture and let it drop at
+  // the end of this call, so detection never holds the device (holding it would
+  // block a later inference / GenAI VDevice on the same chip).
+  auto vdevice_expected = VDevice::create();
+  if (!vdevice_expected) {
+    return fine_error_string(env, "Failed to create virtual device: " +
+                                      std::to_string(vdevice_expected.status()));
   }
+  auto vdevice = std::move(vdevice_expected.value());
 
-  auto physical = vdevice_res->vdevice->get_physical_devices();
+  auto physical = vdevice->get_physical_devices();
   if (!physical) {
     return fine_error_string(env, "Failed to get physical devices: " +
                                       std::to_string(physical.status()));
@@ -422,7 +423,7 @@ fine::Term hailo_version(ErlNifEnv *env) {
 #include "genai_speech2text.hpp"
 
 FINE_NIF(hailo_version, 0);
-FINE_NIF(device_architecture, 1);
+FINE_NIF(device_architecture, 0);
 FINE_NIF(create_pipeline, 1);
 FINE_NIF(get_output_vstream_infos_from_pipeline, 1);
 FINE_NIF(infer, 2);

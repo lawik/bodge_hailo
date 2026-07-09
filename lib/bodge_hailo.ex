@@ -89,14 +89,14 @@ defmodule BodgeHailo do
   itself, so it distinguishes the 8-series variants. Use it to pick the matching
   compiled HEF (see `BodgeHailo.Models.zoo_url/2`).
 
-  Opens a VDevice on the active backend, so it needs the NIF loaded and the chip
-  present; returns `{:error, reason}` otherwise.
+  Opens a short-lived VDevice on the active backend and releases it immediately,
+  so it never holds the chip (holding it would block a later inference / GenAI
+  VDevice). Needs the backend NIF loadable and the chip present; returns
+  `{:error, reason}` otherwise.
   """
   @spec device_architecture() :: {:ok, atom()} | {:error, term()}
   def device_architecture() do
-    with {:ok, vdevice} <- API.create_vdevice() do
-      BodgeHailo.NIF.device_architecture(vdevice.ref)
-    end
+    BodgeHailo.NIF.device_architecture()
   end
 
   @doc """

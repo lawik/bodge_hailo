@@ -64,7 +64,7 @@ defmodule BodgeHailo.NIF.Backend do
 
       # --- Vision (Nx inference) ---
       defnif hailo_version()
-      defnif device_architecture(_vdevice_ref)
+      defnif device_architecture()
       defnif create_vdevice()
       defnif configure_network_group(_vdevice_ref, _hef_path)
       defnif create_pipeline(_network_group_ref)
@@ -129,7 +129,7 @@ defmodule BodgeHailo.NIF do
 
   @funs [
     hailo_version: 0,
-    device_architecture: 1,
+    device_architecture: 0,
     create_vdevice: 0,
     configure_network_group: 2,
     create_pipeline: 1,
