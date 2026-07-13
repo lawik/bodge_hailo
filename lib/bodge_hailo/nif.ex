@@ -19,10 +19,9 @@ defmodule BodgeHailo.NIF.Backend do
   # linked against that chip's libhailort and registers a distinct Elixir
   # module (Elixir.BodgeHailo.NIF.Hailo8 / .Hailo10) via FINE_INIT.
   #
-  # Deliberately NOT @on_load: the two shared objects link different libhailort
-  # majors (.so.4 vs .so.5) whose C++ symbols collide, so only one may ever be
-  # dlopen'd per VM. Loading is driven exclusively by BodgeHailo.backend_module/0,
-  # which detects the present chip and refuses to load a second runtime.
+  # Deliberately NOT @on_load: host builds ship no shared object (the stubs
+  # raise :nif_not_loaded), so loading is lazy — driven by
+  # BodgeHailo.backend_module/0 on the first NIF call.
 
   @doc false
   # Ensure libhailort has a writable directory for its `hailort.log` before the

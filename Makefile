@@ -3,8 +3,8 @@
 #   HAILORT8_INCLUDE_DIR  / HAILORT8_LIB_DIR   -> builds libbodge_hailo8.so  (HailoRT 4.x, Hailo-8/8L)
 #   HAILORT10_INCLUDE_DIR / HAILORT10_LIB_DIR  -> builds libbodge_hailo10.so (HailoRT 5.x, Hailo-10H)
 #
-# At least one backend's include+lib dirs must be set. Set both to build both
-# NIFs into priv so the active backend can be chosen at runtime (see BodgeHailo).
+# The chip is a build-time choice: set exactly one backend's include+lib dirs
+# per firmware image (e.g. per MIX_TARGET) and only that NIF is built.
 #
 # HailoRT headers live under HAILORTx_INCLUDE_DIR (containing "hailo/"), and
 # libhailort.so under HAILORTx_LIB_DIR. For Nerves these come from the matching
@@ -35,14 +35,16 @@ ifneq ($(and $(HAILORT10_INCLUDE_DIR),$(HAILORT10_LIB_DIR)),)
 TARGETS += $(PRIV_DIR)/libbodge_hailo10.so
 endif
 
-# The dlopen loader NIF is needed whenever a backend is built: BodgeHailo uses it to
-# pre-load the backend's libhailort from its nbpr package priv before load_nif.
-ifneq ($(strip $(TARGETS)),)
-TARGETS += $(PRIV_DIR)/libbodge_hailo_loader.so
-endif
+# Backends NOT selected for this build. In dev builds Mix symlinks the dep's
+# priv into every target's _build, so a NIF built for one MIX_TARGET lingers
+# for the next; sweep the unselected ones so an image can only ever carry its
+# own chip's NIF.
+ALL_BACKEND_SOS = $(PRIV_DIR)/libbodge_hailo8.so $(PRIV_DIR)/libbodge_hailo10.so
+UNSELECTED = $(filter-out $(TARGETS),$(ALL_BACKEND_SOS))
 
 .PHONY: all clean check
 all: check $(TARGETS)
+	@rm -f $(UNSELECTED)
 ifeq ($(strip $(TARGETS)),)
 	@echo "BodgeHailo: no Hailo backend configured, skipping NIF build (host build)."
 else
@@ -68,12 +70,6 @@ $(PRIV_DIR)/libbodge_hailo10.so: $(BODGE_HAILO_DIR)/hailo10.cpp $(BODGE_HAILO_DI
 	$(CXX) $(CFLAGS) -I$(HAILORT10_INCLUDE_DIR) -c $(BODGE_HAILO_DIR)/hailo10.cpp -o cache/hailo10/hailo10.o
 	$(CXX) cache/hailo10/hailo10.o -o $@ -L$(HAILORT10_LIB_DIR) $(LDFLAGS) -lhailort
 
-# Loader NIF: no Hailo includes/libs — only ERTS headers and libdl.
-$(PRIV_DIR)/libbodge_hailo_loader.so: $(BODGE_HAILO_DIR)/loader.cpp
-	@mkdir -p $(PRIV_DIR) cache
-	$(CXX) -fPIC -I$(ERTS_INCLUDE_DIR) -Wall -std=c++17 -O2 -c $(BODGE_HAILO_DIR)/loader.cpp -o cache/loader.o
-	$(CXX) cache/loader.o -o $@ -fPIC -shared -ldl
-
 clean:
 	rm -rf cache
-	rm -f $(PRIV_DIR)/libbodge_hailo8.so $(PRIV_DIR)/libbodge_hailo10.so $(PRIV_DIR)/libbodge_hailo_loader.so
+	rm -f $(PRIV_DIR)/libbodge_hailo8.so $(PRIV_DIR)/libbodge_hailo10.so

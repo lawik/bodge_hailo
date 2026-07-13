@@ -7,15 +7,14 @@ defmodule BodgeHailo.LLM do
 
   > #### Hardware {: .info}
   >
-  > LLM inference runs on a **Hailo-10H** (the HailoRT v5 / `:hailo10` backend).
-  > The API is exposed on both backends for uniformity, but on a Hailo-8 the
-  > calls fail at load time (no GenAI runtime). Select the backend with
-  > `BodgeHailo.put_backend(:hailo10)` or `config :bodge_hailo, backend: :hailo10`.
+  > LLM inference runs on a **Hailo-10H** (the HailoRT v5 / `:hailo10` backend),
+  > i.e. a firmware image built with the hailo10 SDK. The API is exposed on both
+  > backends for uniformity, but on a Hailo-8 the calls fail at load time (no
+  > GenAI runtime).
 
   Models are not shipped in firmware — fetch a HEF onto the device's writable
   storage first with `BodgeHailo.Models` (e.g. `/data`), then load it:
 
-      BodgeHailo.put_backend(:hailo10)
       {:ok, path} = BodgeHailo.Models.download("https://.../qwen2-1_5b.hef")
       {:ok, llm} = BodgeHailo.LLM.load(path)
 
@@ -224,7 +223,6 @@ defmodule BodgeHailo.LLM do
   on-device log buffers so a failed load can be explained. Reuses one vdevice
   for the attempt and the fetch. Options: `:lora` (default `""`).
 
-      BodgeHailo.put_backend(:hailo10)
       BodgeHailo.LLM.diagnose_load("/data/bodge_hailo/models/Qwen3-1.7B-Instruct.hef")
   """
   @spec diagnose_load(binary(), keyword()) :: map()

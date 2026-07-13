@@ -1,8 +1,8 @@
 import Config
 
-# Default runtime backend (:hailo8 or :hailo10). Both NIF backends can be built
-# into the same firmware; this only selects which one calls route to, so it is a
-# pure runtime choice (override with BodgeHailo.put_backend/1 or host-app config).
+# Backend override (:hailo8 or :hailo10). Normally unnecessary: a firmware
+# image builds exactly one backend NIF and BodgeHailo.backend/0 defaults to
+# whichever is present in priv.
 config :bodge_hailo, backend: String.to_atom(System.get_env("HAILO_BACKEND", "hailo8"))
 
 # To actually build the NIF(s), the host app must point bodge_hailo at each

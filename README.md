@@ -24,24 +24,17 @@ HailoRT is needed both to **build** and to **run** the NIF.
 - **Hailo-10H / 15**: HailoRT 5.x (master) builds `libbodge_hailo10.so`.
 - See <https://hailo.ai/developer-zone/software-downloads/> for official packages.
 
-Point each backend at its staged SDK (set one or both; building both lets the chip be chosen at runtime):
+The chip is a build-time choice: point exactly one backend at its staged SDK
+per firmware image (e.g. per `MIX_TARGET`), and only that NIF is built:
 
 ```elixir
 config :bodge_hailo,
-  hailo8_include_dir:  ".../include",  hailo8_lib_dir:  ".../lib",
-  hailo10_include_dir: ".../include",  hailo10_lib_dir: ".../lib"
+  hailo8_include_dir: ".../include", hailo8_lib_dir: ".../lib"
 ```
 
-**Runtime** — `libhailort.so` (matching major, 4.x or 5.x) must be loadable on the device. The NIF loads it via `dlopen` before loading itself, from the backend's runtime lib dir when set:
-
-```elixir
-config :bodge_hailo,
-  # a path string, or {:priv, otp_app, subdir} resolved against that app's priv
-  hailo8_runtime_lib_dir:  {:priv, :nbpr_hailo8, "runtime/lib"},
-  hailo10_runtime_lib_dir: "/usr/lib"
-```
-
-With no runtime lib dir set, `libhailort.so` must already be on the default loader path.
+**Runtime** — `libhailort.so` (matching major, 4.x or 5.x) must be on the
+dynamic loader's default path on the device. The nbpr hailo packages route it
+to `/usr/lib`, so nothing further is needed there.
 
 **Host without the SDK** — the NIF build is skipped (a no-op) so the Elixir compiles and the linters/tests run; the stubs raise `:nif_not_loaded` if called.
 
@@ -105,8 +98,8 @@ The livebooks in `livebooks/` run against an Elixir node on the device with the 
 ## Usage
 
 ```elixir
-# Select a backend (or let it auto-detect the present chip)
-BodgeHailo.put_backend(:hailo8)
+# The backend is fixed at build time (the one NIF built into this image);
+# BodgeHailo.backend/0 resolves it automatically.
 
 # Fetch a model to a writable dir, then load it and run inference through a parser
 {:ok, hef} = BodgeHailo.Models.download("https://.../yolov8m.hef")
