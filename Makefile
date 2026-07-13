@@ -35,10 +35,10 @@ ifneq ($(and $(HAILORT10_INCLUDE_DIR),$(HAILORT10_LIB_DIR)),)
 TARGETS += $(PRIV_DIR)/libbodge_hailo10.so
 endif
 
-# Backends NOT selected for this build. In dev builds Mix symlinks the dep's
-# priv into every target's _build, so a NIF built for one MIX_TARGET lingers
-# for the next; sweep the unselected ones so an image can only ever carry its
-# own chip's NIF.
+# Backends NOT selected for this build. The source tree ships no priv/, so
+# each MIX_TARGET gets its own real priv dir (Mix only symlinks priv across
+# builds when the source has one — never reintroduce committed priv content).
+# The sweep is defence-in-depth: at most one chip's NIF can ever be present.
 ALL_BACKEND_SOS = $(PRIV_DIR)/libbodge_hailo8.so $(PRIV_DIR)/libbodge_hailo10.so
 UNSELECTED = $(filter-out $(TARGETS),$(ALL_BACKEND_SOS))
 
